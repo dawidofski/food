@@ -18,6 +18,7 @@ wait_for 'START u0 .*act=android.intent.action.VIEW.*dat=https'
 adb install -r "$2"
 adb logcat -c
 adb shell am start -n $app/.MainActivity
+wait_for 'FoodDiaryHealth: found 1 days and 1 weights'
 wait_for 'START u0 .*act=android.intent.action.VIEW.*dat=https'
 if adb logcat -d | grep -E "FATAL EXCEPTION|FoodDiaryHealth: could not read"; then exit 1; fi
 adb exec-out screencap -p > screen.png || true
