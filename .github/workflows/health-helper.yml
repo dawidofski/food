@@ -1,0 +1,53 @@
+name: Build the Health Connect helper
+
+# Only when the helper itself changes: every build is signed with a fresh key, so a rebuild cannot update an installed one.
+on:
+  push:
+    paths: ['android/**', '.github/workflows/health-helper.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: gradle -p android --console=plain :app:assembleDebug :app:assembleRelease "-PappUrl=$APP_URL" -PversionCode=${{ github.run_number }}
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: bash android/emulator-test.sh android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screen
+          path: screen.png
+          if-no-files-found: ignore
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk food-diary-health.apk
+          gh release view health-helper > /dev/null 2>&1 \
+            || gh release create health-helper --title 'Food Diary Health helper' --notes 'Reads steps, sleep and weight from Health Connect and opens Food Diary with them. Android 9 or newer.' --latest=false
+          gh release upload health-helper food-diary-health.apk --clobber
