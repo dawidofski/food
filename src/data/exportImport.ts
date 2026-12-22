@@ -3,7 +3,8 @@ import {
   type ImportRows,
 } from '@/data/db';
 import { API_KEY_LS } from '@/state/aiSettings';
-import { HEVY_KEY_LS } from '@/state/hevyKey';
+import { HEALTH_LINK_LS } from '@/state/healthLink';
+import { HEVY_KEY_LS, HEVY_STATE_LS, forgetHevySync } from '@/state/hevyKey';
 import { MEAL_SLOTS, type Batch, type CustomFood, type DiaryEntry } from '@/types/diary';
 import type { HealthDay, Workout } from '@/types/health';
 import { MAX_ITEM_GRAMS } from '@/domain/resolveItems';
@@ -14,7 +15,7 @@ import type { Profile } from '@/types/profile';
  * Export and import: the person's only backup, since the browser can clear its own storage.
  *
  * The file is one JSON document holding every entry (tombstones and superseded revisions included, so
- * history survives), every custom food and batch, every day's health figures, the profile and the settings. The DeepSeek key is
+ * history survives), every custom food and batch, every day's health figures, workouts, the profile and the settings. The DeepSeek and Hevy keys are
  * deliberately NOT exported: a backup file gets emailed and synced, and a secret does not belong in it.
  *
  * Import is validate-then-write. The whole file is parsed and every record checked BEFORE anything is
@@ -44,19 +45,21 @@ type ExportFile = {
   /** Absent in a backup written before workouts existed, which reads as none. The version is NOT bumped for it. */
   workouts: Workout[];
   profile: Profile | null;
-  /** localStorage `fd.*` keys other than the profile and the DeepSeek and Hevy keys. */
+  /** localStorage `fd.*` keys other than the profile, the DeepSeek and Hevy keys, and what is true of one phone only. */
   settings: Record<string, string>;
 };
 
 const PROFILE_LS = lsKey('profile');
 /** Never exported, never imported. */
 const EXCLUDED_LS = new Set([PROFILE_LS, API_KEY_LS, HEVY_KEY_LS]);
+/** Facts about this phone, such as which helper it is connected to. Not exported; passed over if a file has them. */
+const DEVICE_LS = new Set([...HEALTH_LINK_LS, ...HEVY_STATE_LS]);
 
 function readSettings(): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k?.startsWith(LS_PREFIX) && !EXCLUDED_LS.has(k)) {
+    if (k?.startsWith(LS_PREFIX) && !EXCLUDED_LS.has(k) && !DEVICE_LS.has(k)) {
       const v = localStorage.getItem(k);
       if (v !== null) out[k] = v;
     }
@@ -370,6 +373,7 @@ export function parseExport(text: string): Parsed {
   for (const [k, v] of Object.entries(obj(o.settings ?? {}, 'settings'))) {
     if (!k.startsWith(LS_PREFIX)) fail(`setting "${k}"`, `is outside this app's settings`);
     if (EXCLUDED_LS.has(k)) fail(`setting "${k}"`, 'is not something a backup may carry');
+    if (DEVICE_LS.has(k)) continue;
     settings[k] = str(v, `setting "${k}"`);
   }
   return { rows: { entries, customFoods, batches, healthDays, savedMeals, workouts }, profile: prof, settings };
@@ -406,13 +410,14 @@ export async function importAll(file: File, mode: 'merge' | 'replace'): Promise<
       if (parsed.profile) localStorage.setItem(PROFILE_LS, JSON.stringify(parsed.profile));
       for (const [k, v] of Object.entries(parsed.settings)) localStorage.setItem(k, v);
       for (const k of before.keys()) {
-        if (EXCLUDED_LS.has(k) && k !== PROFILE_LS) continue;
+        if (DEVICE_LS.has(k) || (EXCLUDED_LS.has(k) && k !== PROFILE_LS)) continue;
         if (k === PROFILE_LS ? parsed.profile === null : !(k in parsed.settings)) localStorage.removeItem(k);
       }
     } else {
       if (parsed.profile && !before.has(PROFILE_LS)) localStorage.setItem(PROFILE_LS, JSON.stringify(parsed.profile));
       for (const [k, v] of Object.entries(parsed.settings)) if (!before.has(k)) localStorage.setItem(k, v);
     }
+    forgetHevySync();
     return await writeImportedRows(parsed.rows, mode);
   } catch (err) {
     try {

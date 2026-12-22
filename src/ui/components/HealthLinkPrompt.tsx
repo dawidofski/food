@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { localDayKey } from '@/domain/dayBoundary';
-import { applyHealthLink, isPaired, pairWith, takeHealthLink, type HealthLink } from '@/state/healthLink';
+import { applyHealthLink, hasHelper, isPaired, pairWith, takeHealthLink, type HealthLink } from '@/state/healthLink';
 
 type Say = { kind: 'ask'; link: HealthLink } | { kind: 'note'; text: string } | null;
 
+const NO_PROFILE = 'Your weight came through but has nowhere to go yet. Fill in your profile in Settings, and it is added the next time.';
 const NOTHING = 'Health Connect had no steps, sleep or weight for the last 30 days. In Samsung Health open Settings, Health Connect, and allow it to share them.';
 
 /**
  * Receives what the helper app sends. Silent once connected and working; it speaks up only to ask the first time, or
- * when nothing arrived or it could not be kept.
+ * when something did not arrive or could not be kept.
  */
 export default function HealthLinkPrompt({ onStored }: { onStored: () => void }) {
   const [say, setSay] = useState<Say>(null);
@@ -17,8 +18,9 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
 
   const keep = (link: HealthLink) => {
     applyHealthLink(link).then(
-      () => {
-        setSay(link.days.length === 0 && link.weights.length === 0 ? { kind: 'note', text: NOTHING } : null);
+      ({ needsProfile }) => {
+        const empty = link.days.length === 0 && link.weights.length === 0;
+        setSay(empty ? { kind: 'note', text: NOTHING } : needsProfile ? { kind: 'note', text: NO_PROFILE } : null);
         stored.current();
       },
       () => setSay({ kind: 'note', text: 'What came from Health Connect could not be saved. Nothing else has changed.' }),
@@ -46,7 +48,7 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
         {say.kind === 'ask' ? (
           <>
             <p className="text-base font-semibold">Take in steps, sleep and weight from Health Connect?</p>
-            <p className="text-sm">The Food Diary Health helper on this phone sent them. Say yes only if you installed it and just opened it. After this it will not ask again.</p>
+            <p className="text-sm">{`This link says it is from the Food Diary Health helper${hasHelper() ? ', but not the one connected before. That is normal after installing it again' : ''}. Say yes only if you just opened the helper yourself. It will not be asked again for this one.`}</p>
             <div className="flex gap-2">
               <button
                 type="button"

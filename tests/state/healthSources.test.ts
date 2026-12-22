@@ -3,10 +3,11 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { allWorkouts, eraseEverything, getHealthDay, getProfile, putHealthDay, putProfile } from '@/data/db';
 import { exportAll, importAll } from '@/data/exportImport';
-import { applyHealthLink, helperDownload, isPaired, pairWith, parseHealthLink, takeHealthLink } from '@/state/healthLink';
-import { getHevyKey, hevyProblem, lastHevySync, setHevyKey } from '@/state/hevyKey';
+import { applyHealthLink, hasHelper, helperDownload, isPaired, pairWith, parseHealthLink, refusedKinds, takeHealthLink } from '@/state/healthLink';
+import { getHevyKey, hevyProblem, lastHevySync, noteHevyProblem, setHevyKey } from '@/state/hevyKey';
 import { addHevyFile, syncHevy, syncHevyIfDue } from '@/state/hevySync';
 import { getGoals, setGoals } from '@/state/goals';
+import { saveProfileEdit } from '@/state/healthImport';
 
 beforeEach(eraseEverything);
 
@@ -77,6 +78,61 @@ describe('Hevy sync', () => {
     expect(await ids()).toEqual(['hevy:a']);
   });
 
+  const full = (...w: unknown[]) => answer({ page: 1, page_count: 1, workouts: w });
+  const backup = async () => new File([await (await exportAll()).text()], 'b.json');
+
+  test('after a backup is brought in, everything is read again, so nothing stays missing or comes back', async () => {
+    setHevyKey('k');
+    await syncHevy(false, server(full(api('a', '2026-12-01'), api('b', '2026-12-02'))).get);
+    const old = await backup();
+    await syncHevy(true, server(full(api('b', '2026-12-02'), api('c', '2026-12-03'))).get);
+    for (const mode of ['replace', 'merge'] as const) {
+      await importAll(old, mode);
+      expect(lastHevySync()).toBeNull();
+      const again = server(full(api('b', '2026-12-02'), api('c', '2026-12-03')));
+      await syncHevy(false, again.get);
+      expect(again.asked[0]!.url).toContain('?page=1');
+      expect(await ids()).toEqual(['hevy:b', 'hevy:c']);
+    }
+  });
+
+  test('a backup brought in while Hevy is being read does not leave a gap', async () => {
+    setHevyKey('k');
+    await syncHevy(false, server(full(api('a', '2026-12-01'))).get);
+    const old = await backup();
+    await syncHevy(true, server(full(api('a', '2026-12-01'), api('b', '2026-12-02'))).get);
+    const s = server(answer({ page: 1, page_count: 1, events: [] }), full(api('a', '2026-12-01'), api('b', '2026-12-02')));
+    let first = true;
+    const get = (async (url: string, init?: RequestInit) => {
+      if (first) { first = false; await importAll(old, 'replace'); }
+      return s.get(url, init);
+    }) as typeof fetch;
+    await syncHevy(false, get);
+    expect(await ids()).toEqual(['hevy:a', 'hevy:b']);
+  });
+
+  test('two syncs at once take turns', async () => {
+    setHevyKey('k');
+    const s = server(full(api('a', '2026-12-01')), answer({ page: 1, page_count: 1, events: [] }));
+    await Promise.all([syncHevy(false, s.get), syncHevy(false, s.get)]);
+    expect(s.asked[1]!.url).toContain('/events?');
+    expect(await ids()).toEqual(['hevy:a']);
+  });
+
+  test('what is true of one phone stays off the backup, and is kept when one is restored', async () => {
+    pairWith('0b0c0d0e-1111-2222-3333-444455556666');
+    noteHevyProblem('Hevy did not accept that key.');
+    const text = await (await backup()).text();
+    expect(text).not.toMatch(/healthLink|hevy\.|0b0c0d0e/);
+    await importAll(new File([text], 'b.json'), 'replace');
+    expect(hasHelper()).toBe(true);
+    await eraseEverything();
+    // A file that has them anyway is read, without them.
+    await importAll(new File([text.replace('"settings": {', '"settings": { "fd.healthLink.paired": "x", "fd.hevy.lastSync": "2026-12-01T00:00:00.000Z",').replace(/,(\s*})/g, '$1')], 'b.json'), 'merge');
+    expect(hasHelper()).toBe(false);
+    expect(lastHevySync()).toBeNull();
+  });
+
   test('a backup carries the workouts and never the key', async () => {
     setHevyKey('secret-hevy-key');
     await syncHevy(false, server(answer({ page: 1, page_count: 1, workouts: [api('a', '2026-12-03')] })).get);
@@ -87,7 +143,7 @@ describe('Hevy sync', () => {
     expect(getHevyKey()).toBeNull();
     await importAll(new File([text], 'b.json'), 'replace');
     expect(await ids()).toEqual(['hevy:a']);
-    await expect(importAll(new File([text.replace('"settings": {', '"settings": { "fd.hevy.key": "x",')], 'b.json'), 'merge')).rejects.toThrow(/not something a backup may carry/);
+    await expect(importAll(new File([text.replace('"settings": {', '"settings": { "fd.hevy.key": "x",').replace(/,(\s*})/g, '$1')], 'b.json'), 'merge')).rejects.toThrow(/not something a backup may carry/);
   });
 });
 
@@ -99,9 +155,9 @@ describe('figures from the Health Connect helper', () => {
 
   test('reads days and weights, and leaves out what is impossible', () => {
     expect(parseHealthLink(link(good), '2026-12-22')).toEqual({
-      token: TOKEN, days: [{ date: '2026-12-20', steps: 8000, sleepMinutes: 450 }, { date: '2026-12-21', sleepMinutes: 430 }], weights: [{ date: '2026-12-20', kg: 79.4 }],
+      token: TOKEN, days: [{ date: '2026-12-20', steps: 8000, sleepMinutes: 450 }, { date: '2026-12-21', sleepMinutes: 430 }], weights: [{ date: '2026-12-20', kg: 79.4 }], refused: [],
     });
-    const odd = { v: 1, days: [['2027-01-01', 5, 5], ['2026-12-20', -5, 9999], ['x', 1, 1]], weights: [['2026-12-20', 7940]] };
+    const odd = { v: 1, days: [['2027-01-01', 5, 5], ['2026-02-31', 5, 5], ['0050-01-01', 5, 5], ['2026-12-20', -5, 9999], ['x', 1, 1]], weights: [['2026-12-20', 7940]] };
     expect(parseHealthLink(link(odd), '2026-12-22')).toMatchObject({ days: [], weights: [] });
     for (const bad of ['#health=', '#health=short.e30', `#health=${TOKEN}.@@@`, link({ v: 2, days: [], weights: [] }), '#other']) expect(parseHealthLink(bad, '2026-12-22')).toBeNull();
   });
@@ -119,6 +175,22 @@ describe('figures from the Health Connect helper', () => {
     await applyHealthLink({ ...parseHealthLink(link(good), '2026-12-22')!, weights: [{ date: '2026-12-20', kg: 79.4 }, { date: '2026-12-21', kg: 79.2 }] });
     expect(await getHealthDay('2026-12-20')).toEqual({ date: '2026-12-20', steps: 9000, sleepScore: 77, sleepMinutes: 450 });
     expect((await getProfile())!.weightLog).toEqual([{ date: '2026-12-20', kg: 81 }, { date: '2026-12-21', kg: 79.2 }]);
+  });
+
+  test('says when a weight had no profile to go to, and what the helper may not read', async () => {
+    expect(await applyHealthLink(parseHealthLink(link({ ...good, no: ['sleep', 'other'] }), '2026-12-22')!)).toEqual({ needsProfile: true });
+    expect(refusedKinds()).toEqual(['sleep']);
+    await putProfile({ weightLog: [], flaggedAllergens: [], conditions: [] });
+    expect(await applyHealthLink(parseHealthLink(link(good), '2026-12-22')!)).toEqual({ needsProfile: false });
+    expect(refusedKinds()).toEqual([]);
+  });
+
+  test('a profile saved from a screen opened earlier keeps the weights that arrived since', async () => {
+    const seen = { weightLog: [{ date: '2026-12-01', kg: 82 }], flaggedAllergens: [], conditions: [] };
+    await putProfile(seen);
+    await applyHealthLink(parseHealthLink(link(good), '2026-12-22')!);
+    await saveProfileEdit({ ...seen, weightLog: [], heightCm: 180 }, seen);
+    expect(await getProfile()).toMatchObject({ heightCm: 180, weightLog: [{ date: '2026-12-20', kg: 79.4 }] });
   });
 
   test('only the code that was said yes to is trusted', () => {

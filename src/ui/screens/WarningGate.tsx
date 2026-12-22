@@ -3,7 +3,7 @@ import type { RuleFailure } from '@/rules/types';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import WarningCard from '@/ui/components/WarningCard';
-import { fmtGrams } from '@/ui/format';
+import { fmtDay, fmtGrams } from '@/ui/format';
 import Alternatives from './Alternatives';
 
 function fmtCount(n: number): string {
@@ -101,6 +101,9 @@ export default function WarningGate({ flow }: { flow: EntryFlow }) {
                 </div>
               ))}
 
+            {flow.judgedDay !== null && flow.cards.length > 0 && (
+              <p data-testid="judged-day" className="text-sm font-medium">{`This entry is for ${fmtDay(`${flow.judgedDay}T12:00:00`)}. “Today” below means that day.`}</p>
+            )}
             {flow.cards.map((c) => (
               <WarningCard key={c.ruleId} card={c} />
             ))}

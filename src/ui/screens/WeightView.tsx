@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { entriesBetween, getProfile, putProfile } from '@/data/db';
+import { entriesBetween, getProfile } from '@/data/db';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
 import { lastNDayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import { BALANCE_WINDOW_DAYS, MIN_COMPLETE_DAYS, energyBalance } from '@/domain/energyBalance';
 import { CONVERSION_NOTE, KCAL_PER_KG } from '@/domain/goalConversion';
 import { isKnownValue } from '@/domain/nutrients';
 import { computeTargets } from '@/domain/targets';
+import { saveProfileEdit } from '@/state/healthImport';
 import { dayTotals } from '@/domain/totals';
 import { DAILY_FLUCTUATION_KG, PROJECTION_WEEKS, weightProjection } from '@/domain/weightProjection';
 import { HOLDING_KG_PER_WEEK, MIN_SPAN_DAYS, MIN_WEIGH_INS, STALE_AFTER_DAYS, weightTrend } from '@/domain/weightTrend';
@@ -235,7 +236,7 @@ export function WeightForm({ profile, today, onSaved }: { profile: Profile | nul
     setNote(null);
     const rounded = Math.round(kg * 10) / 10;
     const weightLog = [...profile.weightLog.filter((w) => w.date !== today), { date: today, kg: rounded }];
-    void putProfile({ ...profile, weightLog })
+    void saveProfileEdit({ ...profile, weightLog }, profile)
       .then(() => { setValue(''); onSaved(); })
       .catch(() => setNote('That could not be saved.'));
   };

@@ -1,4 +1,5 @@
 import { everydayName } from '@/data/everydayFoods';
+import { batchWeightKnown } from '@/domain/batches';
 import type { FoodLookup } from '@/domain/foodLookup';
 import { mergeClassification, sumNutrients } from '@/domain/nutrients';
 import { resolveKnownFood } from '@/domain/resolveItems';
@@ -111,6 +112,15 @@ export function replaySavedMeal(meal: SavedMeal, lookup: FoodLookup): MealReplay
   };
 }
 
+/** How many portions of a batch nobody weighed. Its grams are nominal, so they are never written or shown. */
+export function unweighedPortions(r: Pick<FoodRef, 'source' | 'foodId' | 'grams'>, lookup: FoodLookup): number | undefined {
+  if (r.source !== 'batch' || batchWeightKnown(r.foodId)) return undefined;
+  const per = lookup.get(r.source, r.foodId)?.portions[0]?.grams;
+  return per ? Math.round((r.grams / per) * 100) / 100 : 1;
+}
+
+export const portionsText = (n: number): string => `${n} ${n === 1 ? 'portion' : 'portions'}`;
+
 /**
  * The text the diary keeps for a logged meal: the foods and their weights, the same shape the barcode path
  * records (`200 g Rice, cooked, NFS`).
@@ -124,6 +134,8 @@ export function entryText(refs: FoodRef[], lookup: FoodLookup): string {
   return refs
     .map((r) => {
       const name = lookup.get(r.source, r.foodId)?.name ?? 'food';
+      const n = unweighedPortions(r, lookup);
+      if (n !== undefined) return `${portionsText(n)} of ${name}`;
       return `${Math.round(r.grams * 10) / 10} g ${(r.source === 'dataset' ? everydayName(name) : undefined) ?? name}`;
     })
     .join(', ');
@@ -133,7 +145,8 @@ export function mealEntryText(refs: FoodRef[], lookup: FoodLookup): string {
   return refs
     .map((r) => {
       const food = lookup.get(r.source, r.foodId);
-      return `${Math.round(r.grams)} g ${food?.name ?? 'food'}`;
+      const n = unweighedPortions(r, lookup);
+      return `${n !== undefined ? `${portionsText(n)} of` : `${Math.round(r.grams)} g`} ${food?.name ?? 'food'}`;
     })
     .join(' and ');
 }

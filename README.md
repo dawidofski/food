@@ -11,6 +11,18 @@ Personal food diary with proactive health warnings.
 
 The repository is public: never commit secrets or personal profile values. `scripts/check-no-secrets.sh` enforces this before every test run.
 
+## Where health and workout figures come from
+
+All of these are optional, and everything brought in stays in the browser's own storage.
+
+- **Health Connect**, through a small Android helper app in `android/`. It reads steps, sleep and weight and opens the
+  diary with them in the part of the address after `#`, which a browser does not send to the server. It is built by
+  `.github/workflows/` and tested on an Android 14 emulator only.
+- **Hevy**, with the person's own API key, kept on the device and never in a backup, or from Hevy's CSV export.
+- **Samsung Health's own export file**, read on the device.
+- **Speech**: speaking an entry uses the browser's speech service. In Chrome that sends the recording to Google; the app
+  only receives the words.
+
 ## Where the food data comes from
 
 This app ships one food database and can look products up in a second. Neither is this project's own work.

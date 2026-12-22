@@ -5,6 +5,7 @@ import { eraseEverything, getHealthDay, getProfile, mergeHealthDays, putProfile,
 import { lastNDayKeys, localDayKey } from '@/domain/dayBoundary';
 import { getGoals } from '@/state/goals';
 import Goals from '@/ui/screens/Goals';
+import DayHealthForm from '@/ui/components/DayHealthForm';
 import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
 import SamsungSource from '@/ui/components/SamsungSource';
 
@@ -54,6 +55,28 @@ describe('goals', () => {
     expect(screen.getByText('100 kg × 5')).toBeInTheDocument();
     expect(screen.getByText(/Last: Leg day/)).toHaveTextContent('500 kg lifted in total');
   });
+});
+
+test('a count read before the day was over is left out of the average, and said', async () => {
+  const [before, yesterday] = lastNDayKeys(new Date(), 3);
+  await mergeHealthDays([{ date: before!, steps: 10_000 }, { date: yesterday!, steps: 800 }]);
+  localStorage.setItem('fd.healthLink.last', new Date(`${yesterday}T09:00:00`).toISOString());
+  render(<Goals />);
+  expect(await screen.findByText('10,000')).toBeInTheDocument();
+  expect(screen.getByText(/read before the day was over/)).toBeInTheDocument();
+});
+
+test('figures that arrive while a day is being filled in do not wipe what is typed', async () => {
+  await mergeHealthDays([{ date: today, steps: 100 }]);
+  const at = (n: number) => <DayHealthForm dayKey={today} profile={null} reloadToken={n} />;
+  const { rerender } = render(at(0));
+  fireEvent.change(await screen.findByLabelText(/^Sleep score/), { target: { value: '81' } });
+  await mergeHealthDays([{ date: today, steps: 900, sleepMinutes: 420 }]);
+  rerender(at(1));
+  await waitFor(() => expect(screen.getByLabelText('Steps')).toHaveValue(900));
+  expect(screen.getByLabelText(/^Sleep score/)).toHaveValue(81);
+  await press(/Save this day/);
+  await waitFor(async () => expect(await getHealthDay(today)).toEqual({ date: today, steps: 900, sleepMinutes: 420, sleepScore: 81 }));
 });
 
 describe('the Health Connect helper', () => {

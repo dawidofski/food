@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseCsv } from '@/domain/csv';
 import { hevyDate, workoutFromApi, workoutsFromCsv } from '@/domain/hevy';
-import { average, lifts, proteinDays, volumeOf, weekSoFar, weightProgress, workoutWeeks } from '@/domain/progress';
+import { average, lifts, proteinDays, targetNeeds, volumeOf, weekSoFar, weightProgress, workoutWeeks } from '@/domain/progress';
 import { readSamsung, samsungFileName } from '@/domain/samsungHealth';
 import { dayTotals } from '@/domain/totals';
 import type { WeightTrend } from '@/domain/weightTrend';
@@ -121,6 +121,11 @@ describe('progress', () => {
     expect(weightProgress(70, 75, 72, losing).weeks).toBeUndefined();
     expect(weightProgress(80, 75, 74.2, losing)).toMatchObject({ share: 1, leftKg: 0, reached: true, away: false });
     expect(weightProgress(80, 75, 81, losing).share).toBe(0);
+    expect(weightProgress(80, 80, 80, losing)).toMatchObject({ reached: true, leftKg: 0 });
+    expect(weightProgress(80, 80, 79, losing)).toMatchObject({ reached: false, leftKg: 1, away: true });
+  });
+  test('what the calories should be doing: a target passed is a weight to hold', () => {
+    expect([targetNeeds(80, 75, 78), targetNeeds(80, 75, 74.2), targetNeeds(70, 75, 72), targetNeeds(80, 80, 79)]).toEqual(['lose', 'hold', 'gain', 'hold']);
   });
   test('protein: a partly known day counts once it is past the target, and is never called short', () => {
     const e = (protein: number | undefined) => dayTotals([{ id: 'x', at: now.toISOString(), rawText: '', resolution: 'local', items: [], nutrients: { energyKcal: 100, ...(protein === undefined ? {} : { proteinG: protein }) }, coverage: { energyKcal: 'known', proteinG: protein === undefined ? 'unknown' : 'known' }, classification: { processedMeat: false, redMeat: false, sweetDrink: false, alcohol: false, novaGroup: 1, refinedGrain: false, vegetable: false, fruit: false, legume: false, oilyFish: false }, warningsShown: [], userAction: 'added', state: 'active' }], '2026-12-22');

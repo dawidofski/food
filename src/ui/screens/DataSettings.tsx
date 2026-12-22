@@ -60,7 +60,7 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
       <p className="text-sm">
         Everything is stored in this browser only, and a browser can clear its own storage. Export a file now and then and keep it
         elsewhere. The file holds your diary (including deleted and corrected entries), your own foods, batches, saved meals, your
-        daily sleep, steps and energy, your profile and your settings. It does not include your DeepSeek key.
+        daily sleep, steps and energy, your workouts, your profile and your settings. It does not include your DeepSeek or Hevy key.
       </p>
       <button type="button" onClick={() => void doExport()} className={btn}>Export everything</button>
       <p data-testid="last-copy" className="text-sm text-slate-700 dark:text-slate-300">
@@ -191,8 +191,8 @@ export function EraseSettings({ onErased }: { onErased?: () => void }) {
       ) : (
         <div className="space-y-2">
           <p className="text-base font-medium">
-            This permanently deletes your diary, your own foods, batches, saved meals, daily health figures, profile, weight log,
-            settings and your DeepSeek key from this device, and forgets which file the automatic backup writes to. It cannot be
+            This permanently deletes your diary, your own foods, batches, saved meals, daily health figures, workouts, profile, weight log,
+            goals, settings and your DeepSeek and Hevy keys from this device, and forgets which file the automatic backup writes to. It cannot be
             undone. The automatic backup file is NOT deleted — whatever was last written to it is still there, and importing it
             back is the way to undo this.
           </p>

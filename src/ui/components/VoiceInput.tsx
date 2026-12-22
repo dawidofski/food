@@ -12,18 +12,29 @@ export default function VoiceInput({ text, onText }: { text: string; onText: (te
   const [used, setUsed] = useState(false);
   const session = useRef<{ stop: () => void; abort: () => void } | null>(null);
   useEffect(() => () => session.current?.abort(), []);
+  /** What the box held when listening began or was last filled by it. Anything else was typed, and typing wins. */
+  const filled = useRef(text);
+  useEffect(() => {
+    if (!on || text === filled.current) return;
+    session.current?.abort();
+    setOn(false);
+  }, [text, on]);
 
   if (!canListen()) return null;
 
   const start = (l: VoiceLang) => {
     session.current?.abort();
     const already = text.trim();
+    filled.current = text;
     setNote(null);
     setUsed(true);
     setOn(true);
     session.current = listen(
       l,
-      (heard) => onText(already === '' ? heard : `${already.replace(/[,\s]+$/, '')}, ${heard}`),
+      (heard) => {
+        filled.current = already === '' ? heard : `${already.replace(/[,\s]+$/, '')}, ${heard}`;
+        onText(filled.current);
+      },
       (problem) => { setOn(false); setNote(problem); },
     );
   };

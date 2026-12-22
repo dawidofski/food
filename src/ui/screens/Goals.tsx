@@ -3,10 +3,11 @@ import { allWorkouts, entriesBetween, getProfile } from '@/data/db';
 import { healthDaysBetween } from '@/data/healthDays';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
 import { lastNDayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
-import { LIFT_DAYS, average, lifts, proteinDays, volumeOf, weekSoFar, weightProgress, workoutWeeks } from '@/domain/progress';
+import { LIFT_DAYS, average, lifts, proteinDays, targetNeeds, volumeOf, weekSoFar, weightProgress, workoutWeeks } from '@/domain/progress';
 import { computeTargets } from '@/domain/targets';
 import { dayTotals } from '@/domain/totals';
 import { weightTrend } from '@/domain/weightTrend';
+import { lastHealthLink } from '@/state/healthLink';
 import { getGoals, setGoals, type Goals as GoalSet } from '@/state/goals';
 import type { DiaryEntry } from '@/types/diary';
 import type { HealthDay, Workout, WorkoutSet } from '@/types/health';
@@ -68,7 +69,11 @@ export default function Goals({ reloadToken = 0, onBroughtIn }: { reloadToken?: 
   const logged = totals.filter((d) => d.entryCount > 0).length;
   const protein = proteinDays(totals, data.proteinG);
   const past = data.health.filter((d) => lastWeek.includes(d.date));
-  const steps = average(past, 'steps');
+  // The helper last read that day while it was still going, so its count is not the whole day's. It is completed the next time.
+  const readAt = lastHealthLink();
+  const partDay = past.find((d) => d.steps !== undefined && readAt !== null && d.date === localDayKey(new Date(readAt)));
+  const counted = past.filter((d) => d !== partDay);
+  const steps = average(counted, 'steps');
   // Last night's score belongs to today and is final once it is there.
   const nights = data.health.filter((d) => d.date !== lastWeek[0]);
   const sleep = average(nights, 'sleepScore');
@@ -104,7 +109,8 @@ export default function Goals({ reloadToken = 0, onBroughtIn }: { reloadToken?: 
           text={steps ? `${whole(steps.mean)}${goals.stepsPerDay ? ` of ${whole(goals.stepsPerDay)}` : ''}` : 'None recorded'}
           {...(steps && goals.stepsPerDay ? { share: steps.mean / goals.stepsPerDay } : {})}
         >
-          {steps ? `Average of the ${plural(steps.days, 'day')} with a count, today left out.${goals.stepsPerDay ? ` Goal reached on ${past.filter((d) => (d.steps ?? 0) >= goals.stepsPerDay!).length}.` : ''}` : undefined}
+          {steps ? `Average of the ${plural(steps.days, 'day')} with a count, today left out.${goals.stepsPerDay ? ` Goal reached on ${counted.filter((d) => (d.steps ?? 0) >= goals.stepsPerDay!).length}.` : ''}` : undefined}
+          {partDay && ` ${fmtDay(`${partDay.date}T12:00:00`)} is left out because it was read before the day was over. Update from Health Connect to add it.`}
         </Row>
         {(asleep || !sleep) && (
           <Row label="Sleep a night" text={asleep ? hoursText(asleep.mean) : 'None recorded'}>
@@ -162,6 +168,7 @@ function WeightCard({ profile, goals, now, today, onSaved }: { profile: Profile 
   const trend = weightTrend(profile?.weightLog ?? [], now);
   const g = goals.weight;
   const p = g && latest ? weightProgress(g.startKg, g.targetKg, latest.kg, trend) : null;
+  const hold = g !== undefined && g.startKg === g.targetKg;
   const rate = trend.kind === 'losing' || trend.kind === 'gaining' ? `${trend.kind === 'losing' ? 'Down' : 'Up'} ${Math.abs(trend.kgPerWeek).toFixed(2)} kg a week by your scale.` : trend.kind === 'holding' ? 'Holding steady by your scale.' : null;
   return (
     <section aria-labelledby="w-h" className={card} data-testid="weight-goal">
@@ -170,11 +177,11 @@ function WeightCard({ profile, goals, now, today, onSaved }: { profile: Profile 
         <>
           <div className="flex items-end justify-between gap-3">
             <p><span className="text-3xl font-bold tabular-nums">{latest.kg.toFixed(1)}</span> kg</p>
-            <p className="text-right text-base font-semibold">{!g ? 'No target set' : p!.reached ? 'Target reached' : `${p!.leftKg.toFixed(1)} kg to go`}</p>
+            <p className="text-right text-base font-semibold">{!g ? 'No target set' : p!.reached ? (hold ? 'On target' : 'Target reached') : `${p!.leftKg.toFixed(1)} kg ${hold ? 'off target' : 'to go'}`}</p>
           </div>
           {g && p && (
             <>
-              <Bar share={p.share} />
+              {!hold && <Bar share={p.share} />}
               <p className="flex justify-between text-xs text-slate-600 dark:text-slate-400"><span>{`${g.startKg.toFixed(1)} kg at the start`}</span><span>{`target ${g.targetKg.toFixed(1)} kg`}</span></p>
             </>
           )}
@@ -188,7 +195,7 @@ function WeightCard({ profile, goals, now, today, onSaved }: { profile: Profile 
           <p className="text-xs text-slate-600 dark:text-slate-400">{`Last weighed ${fmtDay(`${latest.date}T12:00:00`)}.`}</p>
         </>
       ) : (
-        <p className="text-sm">No weight yet. Add one, or bring it in from Samsung Health below.</p>
+        <p className="text-sm">{profile ? 'No weight yet. Add one, or bring it in from Samsung Health below.' : 'No weight yet.'}</p>
       )}
       <WeightForm profile={profile} today={today} onSaved={onSaved} />
     </section>
@@ -280,7 +287,7 @@ function GoalForm({ goals, profile, today, onSaved }: { goals: GoalSet; profile:
   };
 
   const w = goals.weight;
-  const want = w && latest ? (w.targetKg < latest.kg - 0.05 ? 'lose' : w.targetKg > latest.kg + 0.05 ? 'gain' : null) : null;
+  const want = w && latest ? targetNeeds(w.startKg, w.targetKg, latest.kg) : null;
   const plan = profile?.goal?.kind;
   const bmi = w && profile?.heightCm ? w.targetKg / (profile.heightCm / 100) ** 2 : undefined;
 
@@ -304,7 +311,10 @@ function GoalForm({ goals, profile, today, onSaved }: { goals: GoalSet; profile:
       {bmi !== undefined && bmi < 18.5 && (
         <p data-testid="low-target" className="text-sm text-amber-900 dark:text-amber-200">{`That target is a BMI of ${bmi.toFixed(1)}. The World Health Organization counts under 18.5 as underweight for adults.`}</p>
       )}
-      {want && plan !== want && (
+      {want === 'hold' && (plan === 'lose' || plan === 'gain') && (
+        <p data-testid="plan-differs" className="text-sm">{`You are at your target, but your daily calories are still set to ${plan} weight. Change that in Settings, under your profile.`}</p>
+      )}
+      {want && want !== 'hold' && plan !== want && (
         <p data-testid="plan-differs" className="text-sm">
           {`Your daily calories do not follow this target yet: your profile ${plan ? `is set to ${plan === 'hold' ? 'hold your weight' : `${plan} weight`}` : 'has no weight goal'}. Change it in Settings, under your profile.`}
         </p>

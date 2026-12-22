@@ -17,7 +17,7 @@ const VIEWS: { id: View; label: string }[] = [
  * exists because the nav is four icons wide (§A2.5): merging these two is what pays for that. Neither screen's
  * behaviour changes.
  */
-export default function Food({ onLogPortion }: { onLogPortion: (text: string) => void }) {
+export default function Food({ onLogPortion, reloadToken = 0 }: { onLogPortion: (text: string) => void; /** Changes when something may have been logged, which takes portions out of a batch. */ reloadToken?: number }) {
   const [view, setView] = useState<View>('batches');
   return (
     <>
@@ -34,7 +34,7 @@ export default function Food({ onLogPortion }: { onLogPortion: (text: string) =>
           </button>
         ))}
       </div>
-      {view === 'batches' && <BatchBuilder onLogPortion={onLogPortion} />}
+      {view === 'batches' && <BatchBuilder onLogPortion={onLogPortion} reloadToken={reloadToken} />}
       {view === 'mine' && <MyFoods />}
     </>
   );

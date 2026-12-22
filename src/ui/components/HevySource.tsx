@@ -75,7 +75,7 @@ export default function HevySource({ onChanged }: { onChanged: () => void }) {
         </form>
       ) : (
         <div className="space-y-2">
-          <p className="text-sm">{`Connected with key ${maskKey(key)}. ${last ? `Last read ${new Date(last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Nothing read yet.'}`}</p>
+          <p className="text-sm">{`Your key: ${maskKey(key)}. ${last ? `Last read ${new Date(last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Nothing read yet.'}`}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void run(false)} className={btn}>Update now</button>
             <button type="button" disabled={busy} onClick={() => void run(true)} className={btn}>Read everything again</button>

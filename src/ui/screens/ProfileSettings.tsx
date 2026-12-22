@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { getProfile, putProfile } from '@/data/db';
+import { getProfile } from '@/data/db';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
 import { energySourceSentence } from '@/domain/energySource';
 import type { ReportedExpenditure } from '@/domain/expenditure';
 import { localDayKey } from '@/domain/dayBoundary';
+import { saveProfileEdit } from '@/state/healthImport';
 import {
   CONVERSION_NOTE, dailyKcalForRate, dailyToRatePhrase, formatRate, offsetWord, rateForDailyKcal, rateToDailyPhrase,
 } from '@/domain/goalConversion';
@@ -52,8 +53,7 @@ export default function ProfileSettings() {
   /** Saves a change and only then shows it, so the screen never claims something that was not stored. */
   const save = async (next: Profile): Promise<boolean> => {
     try {
-      await putProfile(next);
-      setProfile(next);
+      setProfile(await saveProfileEdit(next, profile ?? null));
       setError(null);
       return true;
     } catch (err) {

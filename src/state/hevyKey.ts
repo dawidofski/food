@@ -7,6 +7,8 @@ import { lsKey } from '@/data/db';
 export const HEVY_KEY_LS = lsKey('hevy.key');
 const SYNCED = lsKey('hevy.lastSync');
 const PROBLEM = lsKey('hevy.problem');
+/** True of this phone and moment only, so a backup neither carries these nor brings them back. */
+export const HEVY_STATE_LS = [SYNCED, PROBLEM];
 
 const read = (k: string): string | null => {
   try {
@@ -28,6 +30,16 @@ export function setHevyKey(key: string): void {
   localStorage.setItem(HEVY_KEY_LS, key.trim());
   localStorage.removeItem(SYNCED);
   localStorage.removeItem(PROBLEM);
+}
+
+let epoch = 0;
+/** Changes whenever what was last read from Hevy may no longer match what is stored here. */
+export const hevyMark = (): string => `${epoch}|${read(SYNCED) ?? ''}`;
+
+/** After a backup is brought in: the stored workouts are no longer the ones the last sync left, so the next reads everything. */
+export function forgetHevySync(): void {
+  epoch++;
+  localStorage.removeItem(SYNCED);
 }
 
 /** Forgets the key. The workouts already read stay. */

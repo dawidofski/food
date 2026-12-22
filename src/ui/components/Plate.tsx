@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Picked } from '@/state/suggest';
+import { amountText, type Picked } from '@/state/suggest';
 import { fmtGrams } from '@/ui/format';
 
 const COUNTS: { n: number; text: string }[] = [{ n: 0.5, text: '½' }, { n: 1, text: '1' }, { n: 2, text: '2' }, { n: 3, text: '3' }];
@@ -29,7 +29,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
         <div className="min-w-0">
           <p className="text-base font-semibold">{item.name}</p>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            {item.unit.label.replace(/^1 /, '1 × ')}{/\d g$/.test(item.unit.label) ? '' : ` is ${fmtGrams(item.unit.grams)}`}
+            {item.unweighed ? amountText(item, fmtGrams) : `${item.unit.label.replace(/^1 /, '1 × ')}${/\d g$/.test(item.unit.label) ? '' : ` is ${fmtGrams(item.unit.grams)}`}`}
           </p>
         </div>
         <button type="button" onClick={onRemove} aria-label={`Take ${item.name} off`} className="-mr-1 -mt-1 min-h-11 min-w-11 text-lg">✕</button>
@@ -50,7 +50,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
             </button>
           );
         })}
-        <span className="flex items-center gap-1 text-sm">
+        {!item.unweighed && <span className="flex items-center gap-1 text-sm">
           <input
             aria-label={`Grams of ${item.name}`}
             type="text"
@@ -66,7 +66,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
             className="min-h-11 w-16 rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-2 text-right text-base"
           />
           g
-        </span>
+        </span>}
       </div>
     </li>
   );

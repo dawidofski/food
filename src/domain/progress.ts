@@ -101,7 +101,7 @@ export function average(days: HealthDay[], key: 'steps' | 'sleepScore' | 'sleepM
 export type WeightProgress = {
   /** 0 to 1 of the way from the start to the target. */
   share: number;
-  /** How far is left, always positive; 0 once the target is reached or passed. */
+  /** How far is left, always positive; 0 once the target is reached or passed. When the aim is to hold, how far off it is. */
   leftKg: number;
   reached: boolean;
   /** At the rate the scale shows. Absent when it is not moving towards the target, or it would be over two years. */
@@ -110,10 +110,21 @@ export type WeightProgress = {
   away: boolean;
 };
 
+function leftOf(startKg: number, targetKg: number, nowKg: number): number {
+  const dir = Math.sign(targetKg - startKg);
+  return dir === 0 ? Math.abs(targetKg - nowKg) : Math.max(0, (targetKg - nowKg) * dir);
+}
+
+/** What the daily calories should be doing for this target. Aiming at the weight one started from means holding it. */
+export function targetNeeds(startKg: number, targetKg: number, nowKg: number): 'lose' | 'hold' | 'gain' {
+  if (startKg === targetKg || leftOf(startKg, targetKg, nowKg) < 0.05) return 'hold';
+  return targetKg < nowKg ? 'lose' : 'gain';
+}
+
 export function weightProgress(startKg: number, targetKg: number, nowKg: number, trend: WeightTrend): WeightProgress {
   const dir = Math.sign(targetKg - startKg);
-  const left = dir === 0 ? Math.abs(targetKg - nowKg) : Math.max(0, (targetKg - nowKg) * dir);
-  const reached = dir !== 0 && left < 0.05;
+  const left = leftOf(startKg, targetKg, nowKg);
+  const reached = left < 0.05;
   const need = Math.sign(targetKg - nowKg);
   const rate = trend.kind === 'losing' || trend.kind === 'gaining' ? trend.kgPerWeek : 0;
   const weeks = !reached && rate !== 0 && Math.sign(rate) === need ? left / Math.abs(rate) : undefined;

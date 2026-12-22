@@ -83,7 +83,7 @@ export function parseEntry(text: string): { items: ParsedItem[]; unparseable: st
     // A number word followed by "and" is part of a name ("half and half"), not a quantity.
     const q = parseQuantity(fragment);
     const parsed = q && /^and(?![\p{L}])/u.test(q.rest) ? null : q;
-    const quantity: Quantity = parsed ? parsed.quantity : { count: 1 };
+    const quantity: Quantity = parsed ? parsed.quantity : { count: 1, assumed: true };
     const foodQuery = (parsed ? parsed.rest : fragment).replace(/[.!?]+$/, '').trim();
     if (plausibleFood(foodQuery)) items.push({ rawFragment: fragment, quantity, foodQuery });
     else unparseable.push(fragment.slice(0, MAX_UNPARSEABLE));

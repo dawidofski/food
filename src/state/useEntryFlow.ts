@@ -1,7 +1,7 @@
 import { useHoldUpdates } from '@/state/updates';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { addEntry, allSavedMeals, countActiveEntries, decrementBatchPortion, deleteEntry, deleteSavedMeal, entriesBetween, getProfile, putSavedMeal, reviseEntry } from '@/data/db';
-import { returnBatchPortions } from '@/data/db';
+import { returnBatchPortions, takeBackEntry } from '@/data/db';
 import { batchHasCustomIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
 import { datasetLookup } from '@/data/datasetLookup';
 import { NO_FLAGS, refreshCustomFoods, withCustomFoods } from '@/domain/customFoods';
@@ -13,7 +13,7 @@ import { mealHint, parseEntry, type ParsedItem } from '@/domain/parseEntry';
 import { applyCorrection, type Correction } from '@/domain/corrections';
 import { resolveItems, resolveKnownFood, splitWith } from '@/domain/resolveItems';
 import { applyAi, applyDish, type AiApplied, type AiDeps, type AiReading } from '@/ai/aiFallback';
-import { entryText, mealEntryText, replaySavedMeal, type SavedMeal } from '@/domain/savedMeals';
+import { entryText, mealEntryText, portionsText, replaySavedMeal, unweighedPortions, type SavedMeal } from '@/domain/savedMeals';
 import { breakDownDish, interpretEntry, readIngredientList, type AiFailure } from '@/ai/deepseek';
 import { getApiKey, isAiEnabled } from '@/state/aiSettings';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
@@ -118,9 +118,9 @@ export type Outcome = {
   logged?: Logged;
 };
 
-/** Takes back an entry that was just added: it stays in the history as deleted, and any batch portion returns. */
-export async function undoLogged(logged: Logged, remove: typeof deleteEntry = deleteEntry): Promise<void> {
-  await remove(logged.entryId);
+/** Takes back an entry that was just added: it stays in the history as deleted, and any batch portion returns. Rejects when it could not. */
+export async function undoLogged(logged: Logged): Promise<void> {
+  if ((await takeBackEntry(logged.entryId)) === 'missing') throw new Error('That entry could not be found.');
   for (const p of logged.portionsTaken) await returnBatchPortions(p.batchId, p.n);
 }
 
@@ -190,6 +190,8 @@ export type EntryFlow = {
   lastText: string;
   /** True when this entry was checked against the generic adult targets because no profile is set up. */
   genericTargets: boolean;
+  /** The day the cards are about, when that is not today. Their wording says "today", so the screen has to say which day is meant. */
+  judgedDay: string | null;
   /** Bumps whenever an entry (including a cancelled one) is stored, so lists can refresh. */
   storedCount: number;
   /** With `revises`, the entry is stored as a revision of that entry, and only once the gate has been passed. */
@@ -302,12 +304,21 @@ function sumFped(refs: FoodRef[]): DiaryEntry['fped'] {
 const needsAttention = (s: Session, failures: RuleFailure[], cards: WarningCard[]): boolean =>
   cards.length > 0 || failures.some((f) => f.category === 'safety') || s.lines.some((l) => l.unusual);
 
+/** The meal named in words typed for this entry, for the paths that carry on from them. */
+const said = (text: string): { meal?: MealSlot } => {
+  const { meal } = mealHint(text);
+  return meal ? { meal } : {};
+};
+
 const knownItems = (refs: FoodRef[], lookup: FoodLookup): ParsedItem[] =>
-  refs.map((r) => ({
-    rawFragment: `${Math.round(r.grams)} g`,
-    quantity: { grams: r.grams },
-    foodQuery: lookup.get(r.source, r.foodId)?.name ?? '',
-  }));
+  refs.map((r) => {
+    const n = unweighedPortions(r, lookup);
+    return {
+      rawFragment: n !== undefined ? portionsText(n) : `${Math.round(r.grams)} g`,
+      quantity: n !== undefined ? { count: n } : { grams: r.grams },
+      foodQuery: lookup.get(r.source, r.foodId)?.name ?? '',
+    };
+  });
 
 export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): EntryFlow {
   const [stage, setStage] = useState<FlowStage>('idle');
@@ -326,10 +337,15 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   const [lastText, setLastText] = useState('');
   const [storedCount, setStoredCount] = useState(0);
   const [genericTargets, setGenericTargets] = useState(false);
+  const [judgedDay, setJudgedDay] = useState<string | null>(null);
   // A part-finished entry (resolving, questions, the gate) must not be lost to an app update.
   useHoldUpdates(stage !== 'idle' && stage !== 'committed');
   const session = useRef<Session | null>(null);
   const seq = useRef(0);
+  /** True while an entry is being written, so a second tap cannot write it twice or start another over it. */
+  const committing = useRef(false);
+  // A sheet that was closed while the food list was still loading must not go on to log what was discarded.
+  useEffect(() => () => { seq.current++; }, []);
   /** What resolved when some items did not, kept so the person may continue without the unresolved ones. */
   const pendingResolution = useRef<{ items: ParsedItem[]; resolution: Resolution; viaAi?: boolean } | null>(null);
   const aiPending = useRef<AiApplied | null>(null);
@@ -356,6 +372,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     aiPending.current = null;
     setViewingAlternatives(false);
     setGenericTargets(false);
+    setJudgedDay(null);
   }, []);
 
   const store = useCallback(async (action: 'added' | 'addedAfterAlternatives' | 'cancelled'): Promise<boolean> => {
@@ -431,10 +448,15 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   const finish = useCallback(
     async (action: 'added' | 'addedAfterAlternatives' | 'cancelled') => {
       const s = session.current;
-      if (!s) return;
+      if (!s || committing.current) return;
       const note = failuresRef.current;
       const shownLines = s.lines;
-      if (!(await store(action))) return;
+      committing.current = true;
+      try {
+        if (!(await store(action))) return;
+      } finally {
+        committing.current = false;
+      }
       setOutcome({
         action: action === 'cancelled' ? 'cancelled' : 'added', lines: shownLines, failures: note,
         ...(loggedRef.current ? { logged: loggedRef.current } : {}),
@@ -479,12 +501,14 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   );
 
   const run = useCallback(
-    async (text: string, resolutionOverride?: { items: ParsedItem[]; resolution: Resolution }, viaAi = false) => {
+    async (text: string, resolutionOverride?: { items: ParsedItem[]; resolution: Resolution; meal?: MealSlot }, viaAi = false) => {
+      if (committing.current) return;
       const revises = revisesRef.current;
       const kept = keptRef.current;
       const my = ++seq.current;
       const d = depsRef.current;
-      const hint = mealHint(text);
+      // Only words typed for THIS entry say which meal it is. The words of one being repeated name the meal it was then.
+      const hint = resolutionOverride ? { text, ...(resolutionOverride.meal ? { meal: resolutionOverride.meal } : {}) } : mealHint(text);
       const chosen = placeRef.current;
       setLastText(text);
       setError(null);
@@ -537,7 +561,8 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
           !revises && chosen !== undefined && chosen.dayKey !== localDayKey(d.now())
             ? backdatedTime(chosen.dayKey, meal ?? mealFromClock(d.now()))
             : undefined;
-        const now = backdatedTo ?? d.now();
+        // A changed entry is judged against the day it belongs to, not the day it is being changed on.
+        const now = revises ? new Date(revises.at) : (backdatedTo ?? d.now());
         const keys = last7DayKeys(now);
         // Started with the history read, not after it: the same figure the screens use, so the rules and the person see one
         // energy target. It never rejects; undefined means the formula.
@@ -589,6 +614,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
         };
         session.current = s;
         setGenericTargets(s.base.targets.isGeneric);
+        setJudgedDay(keys[6]! === localDayKey(d.now()) ? null : keys[6]!);
         await evaluateSession(s, {}, true);
       } catch (e) {
         if (my !== seq.current) return;
@@ -704,8 +730,8 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
       pendingResolution.current = null;
       const skipped = new Set(typedResult.needsHelp);
       const items = [...knownItems(bare, d.lookup), ...typedItems.filter((i) => !skipped.has(i))];
-      const said = [entryText(bare, d.lookup), typed.trim()].filter((s) => s !== '').join(', ');
-      await run(said, { items, resolution: { ...resolution, needsHelp: typedResult.needsHelp } });
+      const words = [entryText(bare, d.lookup), typed.trim()].filter((s) => s !== '').join(', ');
+      await run(words, { items, resolution: { ...resolution, needsHelp: typedResult.needsHelp }, ...(hint.meal ? { meal: hint.meal } : {}) });
       return [];
     },
     [run],
@@ -721,7 +747,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
       pendingResolution.current = null;
       if (missing.length > 0 || resolution.refs.length === 0) {
         // A food behind it is gone, so the words are all there is to go on.
-        await run(entry.rawText);
+        await run(mealHint(entry.rawText).text);
         return;
       }
       if (entry.correctedKeys && entry.correctedKeys.length > 0) {
@@ -767,14 +793,14 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     const p = pendingResolution.current;
     const text = lastText;
     if (!p || p.resolution.refs.length === 0) return;
-    await run(text, { items: p.items, resolution: { ...p.resolution, needsHelp: [] } }, p.viaAi === true);
+    await run(text, { items: p.items, resolution: { ...p.resolution, needsHelp: [] }, ...said(text) }, p.viaAi === true);
   }, [run, lastText]);
 
   const acceptAi = useCallback(async () => {
     const a = aiPending.current;
     setDishPending(false);
     if (!a) return;
-    await run(lastText, { items: a.items, resolution: a.resolution }, true);
+    await run(lastText, { items: a.items, resolution: a.resolution, ...said(lastText) }, true);
   }, [run, lastText]);
 
   /**
@@ -864,6 +890,6 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
 
   return {
     stage, cards, questions, failures, lines, unresolved, aiReadings, aiRefused, dishPending, dataMissing, viewingAlternatives, outcome, error, lastText,
-    genericTargets, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, acceptAi, tryDish, rejectAi, dismissOutcome,
+    genericTargets, judgedDay, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, acceptAi, tryDish, rejectAi, dismissOutcome,
   };
 }

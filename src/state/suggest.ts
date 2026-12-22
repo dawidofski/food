@@ -1,10 +1,12 @@
 import { everydayName, everydaySuggestions } from '@/data/everydayFoods';
 import { getFoodByName } from '@/data/foodRepository';
+import { batchWeightKnown } from '@/domain/batches';
 import { localDayKey } from '@/domain/dayBoundary';
 import type { FoodLookup, LookupHit } from '@/domain/foodLookup';
 import { mealFromClock } from '@/domain/meals';
 import { parseQuantity } from '@/domain/quantity';
 import { resolveItems } from '@/domain/resolveItems';
+import { portionsText } from '@/domain/savedMeals';
 import type { DiaryEntry, FoodRef, FoodSource, MealSlot } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
 
@@ -24,7 +26,14 @@ export type Picked = {
   name: string;
   grams: number;
   unit: { grams: number; label: string };
+  /** A batch nobody weighed: it is counted in portions, and its grams are nominal and must never be shown. */
+  unweighed?: true;
 };
+
+/** The amount in words a screen may show. */
+export function amountText(p: Pick<Picked, 'grams' | 'unit' | 'unweighed'>, inGrams: (g: number) => string): string {
+  return p.unweighed ? portionsText(Math.round((p.grams / p.unit.grams) * 100) / 100) : inGrams(p.grams);
+}
 
 export type Suggestion = Picked & {
   /** The food's full name in its source, shown under the short one so a near miss can be seen. */
@@ -57,8 +66,18 @@ export const shortName = (source: FoodSource, food: DatasetFood): string => {
 /** One helping of a food, by the same rules that would apply if its name were typed. 100 g when nothing is known. */
 function helping(hit: LookupHit, lookup: FoodLookup): { grams: number; label: string } {
   const only: FoodLookup = { search: () => [hit], get: (s, id) => lookup.get(s, id) };
-  const ref = resolveItems([{ rawFragment: hit.food.name, quantity: { count: 1 }, foodQuery: hit.food.name }], only).refs[0];
+  const ref = resolveItems([{ rawFragment: hit.food.name, quantity: { count: 1, assumed: true }, foodQuery: hit.food.name }], only).refs[0];
   return ref ? { grams: ref.grams, label: ref.portionLabel ?? `${Math.round(ref.grams)} g` } : { grams: 100, label: '100 g' };
+}
+
+const unweighed = (source: FoodSource, foodId: string): { unweighed?: true } => (source === 'batch' && !batchWeightKnown(foodId) ? { unweighed: true } : {});
+
+/** A food from an earlier entry or a saved meal, as something to put on the plate. Undefined when the food is gone. */
+export function asPicked(r: Pick<FoodRef, 'source' | 'foodId' | 'grams'>, lookup: FoodLookup): Picked | undefined {
+  const food = lookup.get(r.source, r.foodId);
+  if (!food) return undefined;
+  const unit = helping({ source: r.source, food, score: 0, ...servingFor(food, r.source) }, lookup);
+  return { source: r.source, foodId: r.foodId, name: shortName(r.source, food), grams: r.grams, unit, ...unweighed(r.source, r.foodId) };
 }
 
 const keyOf = (r: { source: FoodSource; foodId: string }): string => `${r.source}:${r.foodId}`;
@@ -100,7 +119,7 @@ export function suggestFoods(typed: string, lookup: FoodLookup, eaten: Eaten, li
       if (asked) grams = asked.grams;
     }
     const short = name ? name.charAt(0).toUpperCase() + name.slice(1) : shortName(hit.source, hit.food);
-    out.push({ source: hit.source, foodId: hit.food.id, name: short, fullName: hit.food.name, grams, unit: one, why });
+    out.push({ source: hit.source, foodId: hit.food.id, name: short, fullName: hit.food.name, grams, unit: one, why, ...unweighed(hit.source, hit.food.id) });
   };
 
   const before = [...eaten.values()]

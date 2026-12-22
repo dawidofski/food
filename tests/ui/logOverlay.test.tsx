@@ -33,6 +33,16 @@ async function app() {
   await screen.findByRole('navigation', { name: 'Main' });
 }
 
+describe('home-screen shortcuts', () => {
+  test.each([['log', false], ['scan', true]])('?do=%s opens the sheet, once', async (what, scanning) => {
+    history.replaceState(null, '', `?do=${what}`);
+    await app();
+    await screen.findByRole('dialog', { name: 'Log what you ate' });
+    expect(screen.queryByTestId('scan-panel') !== null).toBe(scanning);
+    expect(window.location.search).toBe('');
+  });
+});
+
 describe('logging from anywhere', () => {
   test('opens from the button and puts focus inside', async () => {
     await app();

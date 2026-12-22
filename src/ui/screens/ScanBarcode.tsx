@@ -146,6 +146,8 @@ export default function ScanBarcode({
       }
       if (my !== seq.current) return;
       if (result.kind === 'found') {
+        // The camera may have been started again while this was looked up.
+        stopEverything();
         setProduct(result.product);
         setFromCache(result.fromCache);
         setGrams(String(result.product.servingGrams ?? 100));
@@ -160,7 +162,7 @@ export default function ScanBarcode({
           : result.reason,
       );
     },
-    [deps],
+    [deps, stopEverything],
   );
 
   const onDetected = useCallback(
@@ -322,7 +324,7 @@ export default function ScanBarcode({
           {canScan ? (
             <div className="space-y-2">
               {!cameraOn && (
-                <button type="button" disabled={starting} onClick={() => void startCamera()} className={`${primary} disabled:opacity-50`}>
+                <button type="button" disabled={starting || stage === 'looking'} onClick={() => void startCamera()} className={`${primary} disabled:opacity-50`}>
                   {starting ? 'Starting the camera…' : cameraNote === null ? 'Start the camera' : 'Try the camera again'}
                 </button>
               )}

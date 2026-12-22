@@ -9,7 +9,7 @@ describe('parseEntry', () => {
 
   test('no quantity defaults to one', () => {
     expect(parseEntry('an apple').items[0]!.quantity).toEqual({ count: 1 });
-    expect(parseEntry('pizza').items[0]!.quantity).toEqual({ count: 1 });
+    expect(parseEntry('pizza').items[0]!.quantity).toEqual({ count: 1, assumed: true });
   });
 
   // This layer does not judge whether a word names a food: without the dataset a nonsense word
@@ -17,7 +17,7 @@ describe('parseEntry', () => {
   // dataset and routes misses to needsHelp, which is the authoritative path.
   test('a word that is not a known food is still an item, left for Task 7 to resolve', () => {
     const { items, unparseable } = parseEntry('asdf');
-    expect(items.map((i) => [i.foodQuery, i.quantity])).toEqual([['asdf', { count: 1 }]]);
+    expect(items.map((i) => [i.foodQuery, i.quantity])).toEqual([['asdf', { count: 1, assumed: true }]]);
     expect(unparseable).toEqual([]);
   });
 
@@ -75,7 +75,7 @@ describe('parseEntry', () => {
 
   test('percent names a food and is not a quantity', () => {
     for (const [t, q] of [['2% milk', '2% milk'], ['1% milk', '1% milk'], ['0% yogurt', '0% yogurt'], ['100% orange juice', '100% orange juice']]) {
-      expect(parseEntry(t!).items.map((i) => [i.foodQuery, i.quantity])).toEqual([[q, { count: 1 }]]);
+      expect(parseEntry(t!).items.map((i) => [i.foodQuery, i.quantity])).toEqual([[q, { count: 1, assumed: true }]]);
     }
   });
 

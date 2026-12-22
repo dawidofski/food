@@ -1,7 +1,7 @@
 import { allWorkouts, saveWorkouts } from '@/data/db';
 import { workoutFromApi, workoutsFromCsv } from '@/domain/hevy';
 import type { Workout } from '@/types/health';
-import { getHevyKey, lastHevySync, noteHevyProblem, noteHevySync } from './hevyKey';
+import { getHevyKey, hevyMark, lastHevySync, noteHevyProblem, noteHevySync } from './hevyKey';
 
 const BASE = 'https://api.hevyapp.com/v1/workouts';
 const TIMEOUT_MS = 20_000;
@@ -38,24 +38,35 @@ async function pages(path: (n: number) => string, list: string, key: string, get
   }
 }
 
+let before: Promise<unknown> = Promise.resolve();
+
 /**
  * Reads new, changed and deleted workouts from Hevy; everything, the first time or when `all` is asked for. Nothing is
- * written until every page has arrived, so a dropped connection leaves what was there.
+ * written until every page has arrived, so a dropped connection leaves what was there. One at a time: a second call
+ * waits for the first.
  */
-export async function syncHevy(all = false, get: typeof fetch = fetch): Promise<{ workouts: number }> {
+export function syncHevy(all = false, get: typeof fetch = fetch): Promise<{ workouts: number }> {
+  const mine = before.then(() => read(all, get));
+  before = mine.catch(() => undefined);
+  return mine;
+}
+
+async function read(all: boolean, get: typeof fetch): Promise<{ workouts: number }> {
   const key = getHevyKey();
   if (key === null) throw new Error('There is no Hevy key yet.');
   const startedAt = new Date().toISOString();
   try {
+    const mark = hevyMark();
     const last = all ? null : lastHevySync();
     const put = new Map<string, Workout>();
     const gone = new Set<string>();
-    const have = await allWorkouts();
+    let have: Workout[];
     if (last === null) {
       for (const v of await pages((n) => `?page=${n}&pageSize=10`, 'workouts', key, get)) {
         const w = workoutFromApi(v);
         if (w) put.set(w.id, w);
       }
+      have = await allWorkouts();
       for (const w of have) if (w.id.startsWith('hevy:') && !put.has(w.id)) gone.add(w.id);
     } else {
       const since = new Date(new Date(last).getTime() - OVERLAP_MS).toISOString();
@@ -69,14 +80,18 @@ export async function syncHevy(all = false, get: typeof fetch = fetch): Promise<
           if (w && !gone.has(w.id) && !put.has(w.id)) put.set(w.id, w);
         }
       }
+      have = await allWorkouts();
     }
     // The same workout brought in from a file earlier gives way to Hevy's own record of it.
     const minutes = new Set([...put.values()].map(minute));
     for (const w of have) if (w.id.startsWith('csv:') && minutes.has(minute(w))) gone.add(w.id);
     // The key may have been removed or replaced while this was running; its answer is then nobody's.
     if (getHevyKey() !== key) throw new Error('The Hevy key was changed while its workouts were being read.');
+    // A backup was brought in meanwhile. What changed since the old stamp is not enough to bring its workouts up to date.
+    if (last !== null && hevyMark() !== mark) return await read(true, get);
     await saveWorkouts([...put.values()], [...gone]);
-    noteHevySync(startedAt);
+    // Stamped only if nothing else touched the workouts or the key while this was saving; the next sync then starts over.
+    if (getHevyKey() === key && hevyMark() === mark) noteHevySync(startedAt);
     return { workouts: put.size };
   } catch (e) {
     if (getHevyKey() === key) noteHevyProblem(e instanceof Error ? e.message : 'The workouts could not be read.');

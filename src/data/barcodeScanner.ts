@@ -68,6 +68,8 @@ export function scannerAvailability(): ScannerAvailability {
 
 /** After this many looks with nothing found, the app's own reader looks as well. At four a second, two seconds. */
 const NATIVE_ONLY_LOOKS = 8;
+/** This many failures in a row and the phone's own reader is not asked again. One can be a picture caught mid-change. */
+const NATIVE_FAILURES = 3;
 /** The longest side of the picture handed to the backup reader. Enough for a barcode, small enough to stay quick. */
 const MAX_SIDE = 1280;
 
@@ -88,7 +90,7 @@ function pixels(source: CanvasImageSource): ImageData | null {
 }
 
 /**
- * One reader made of the two. The browser's goes first; the moment it throws it is not asked again, and when it has
+ * One reader made of the two. The browser's goes first; once it keeps failing it is not asked again, and when it has
  * found nothing for a while the app's own reader looks at every other picture too. Rejects only when neither can
  * read, so the screen can say so.
  */
@@ -98,14 +100,20 @@ export function combineReaders(
 ): BarcodeDetectorLike {
   let own = native;
   let looks = 0;
+  let failed = 0;
   return {
     async detect(source) {
+      // The camera has no picture yet. Asking the phone's reader now fails, and would count against it.
+      if (((source as HTMLVideoElement).readyState ?? 4) < 2) return [];
       looks += 1;
       if (own && (looks <= NATIVE_ONLY_LOOKS || looks % 2 === 0)) {
         try {
-          return await own.detect(source);
+          const hits = await own.detect(source);
+          failed = 0;
+          return hits;
         } catch {
-          own = undefined;
+          failed += 1;
+          if (failed >= NATIVE_FAILURES) own = undefined;
         }
       }
       return backup(source);

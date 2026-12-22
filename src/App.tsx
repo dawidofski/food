@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { getProfile } from '@/data/db';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { getProfile, isDbBlocked, onDbBlocked } from '@/data/db';
 import { backupOnOpen } from '@/state/fileBackup';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
 import FirstRun from '@/ui/screens/FirstRun';
@@ -18,7 +18,7 @@ import NavIcon, { type NavIconName } from '@/ui/components/NavIcon';
 
 type Tab = 'diary' | 'goals' | 'trends' | 'food' | 'settings';
 
-/** The four destinations, in order. Each name is the control's accessible name; the icon carries none. */
+/** The five destinations, in order. Each name is the control's accessible name; the icon carries none. */
 const TABS: { id: Tab; label: string; icon: NavIconName }[] = [
   { id: 'diary', label: 'Diary', icon: 'diary' },
   { id: 'goals', label: 'Goals', icon: 'goals' },
@@ -50,6 +50,7 @@ export default function App() {
    * First run asks for a profile, but only once: it is skippable because the app works on general adult targets
    * without one, and a skip is remembered.
    */
+  const blocked = useSyncExternalStore(onDbBlocked, isDbBlocked);
   const [setup, setSetup] = useState<'loading' | 'needed' | 'done'>('loading');
   useEffect(() => {
     let live = true;
@@ -81,7 +82,7 @@ export default function App() {
   const [loggedAt, setLoggedAt] = useState(0);
   const logButton = useRef<HTMLButtonElement | null>(null);
 
-  /** The day the diary is showing. The button adds to the day being looked at, and the sheet says which that is. */
+  /** The day the diary is showing, null for today. The button adds to the day being looked at, and the sheet says which that is. */
   const [diaryDay, setDiaryDay] = useState<string | null>(null);
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const [scanFirst, setScanFirst] = useState(false);
@@ -97,9 +98,16 @@ export default function App() {
     setLogOpen(true);
   };
 
-  // New workouts arrive by themselves on opening the app, when a Hevy key has been given. A failure is shown on Goals.
+  // New workouts arrive by themselves on opening the app or coming back to it, when a Hevy key has been given. A phone
+  // keeps an installed app alive for days, so opening it is usually coming back. A failure is shown on Goals.
   useEffect(() => {
-    if (setup === 'done') void syncHevyIfDue().then((did) => { if (did) setBroughtIn((n) => n + 1); });
+    if (setup !== 'done') return;
+    const look = () => {
+      if (document.visibilityState === 'visible') void syncHevyIfDue().then((did) => { if (did) setBroughtIn((n) => n + 1); });
+    };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
   }, [setup]);
 
   const asked = useRef<'log' | 'scan' | null | undefined>(undefined);
@@ -122,11 +130,16 @@ export default function App() {
 
   return (
     <>
+      {blocked && (
+        <p role="alert" className="mx-auto mt-4 max-w-xl rounded-xl border-2 border-amber-700 dark:border-amber-400 p-4 text-base">
+          Food Diary is also open in another tab or window, in an older version. Close that one and your diary opens here. Nothing has been lost.
+        </p>
+      )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
       {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} />}
       {tab === 'goals' && <Goals reloadToken={loggedAt + broughtIn} onBroughtIn={() => setBroughtIn((n) => n + 1)} />}
       {tab === 'trends' && <TrendsTab />}
-      {tab === 'food' && <Food onLogPortion={(text) => openLog(text)} />}
+      {tab === 'food' && <Food reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (
         <Settings
           onErased={() => {

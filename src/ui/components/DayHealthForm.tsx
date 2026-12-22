@@ -46,7 +46,7 @@ const heldText = (d: HealthDay): string =>
   ].join(' · ');
 
 /** Sleep score, steps and energy burned for one local day, typed in or brought in from Samsung Health. Reloads when the day changes. */
-export default function DayHealthForm({ dayKey, profile, now = new Date() }: { dayKey: string; profile: Profile | null; now?: Date }) {
+export default function DayHealthForm({ dayKey, profile, now = new Date(), reloadToken = 0 }: { dayKey: string; profile: Profile | null; now?: Date; /** Changes when figures may have arrived from elsewhere. */ reloadToken?: number }) {
   const [loaded, setLoaded] = useState<{ day: HealthDay | undefined; key: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
@@ -57,7 +57,7 @@ export default function DayHealthForm({ dayKey, profile, now = new Date() }: { d
       () => { if (live) setLoadError(true); },
     );
     return () => { live = false; };
-  }, [dayKey]);
+  }, [dayKey, reloadToken]);
 
   if (loadError) return <p role="alert" className="text-sm text-slate-900 dark:text-slate-100">This day’s figures could not be read. Nothing has been lost.</p>;
   if (loaded === null || loaded.key !== dayKey) return null;
@@ -72,6 +72,17 @@ function Fields({ dayKey, initial, profile, now }: { dayKey: string; initial: He
   const [error, setError] = useState<string | null>(null);
   const [flag, setFlag] = useState<Flag | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  /** Figures that arrived while the form was open go into the boxes nobody has touched; what is being typed stays. */
+  const shown = useRef(initial);
+  useEffect(() => {
+    if (initial === shown.current) return;
+    shown.current = initial;
+    const fill = (k: FigureKey) => (text: string) => (text === figureText(held?.[k]) ? figureText(initial?.[k]) : text);
+    setSleep(fill('sleepScore'));
+    setSteps(fill('steps'));
+    setBurn(fill('energyBurnedKcal'));
+    setHeld(initial);
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const rmr = restingRate(profile, now);
   // The submit button the person just pressed is unmounted when a flag appears, which drops focus to <body>. Focus moves
   // to the flag itself rather than to "Keep": the keep button sends an odd figure through on an unlucky Enter, and the

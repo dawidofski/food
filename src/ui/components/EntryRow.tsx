@@ -5,9 +5,10 @@ import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 
-const time = (at: string): string => {
+/** The day only, when the time is a stand-in nobody gave. */
+const time = (at: string, timeUnknown?: boolean): string => {
   const d = new Date(at);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  return Number.isFinite(d.getTime()) ? d.toLocaleString('en-GB', { weekday: 'short', ...(timeUnknown ? {} : { hour: '2-digit', minute: '2-digit' }) }) : '';
 };
 
 export default function EntryRow({
@@ -26,7 +27,7 @@ export default function EntryRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-base">{entry.rawText}</p>
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          {time(entry.at)}
+          {time(entry.at, entry.timeUnknown)}
           {isKnownValue(kcal) && ` · ${Math.round(kcal).toLocaleString('en-US')} kcal`}
           {entry.items.some((i) => i.source === 'batch') && ' · from a batch'}
           {entry.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}

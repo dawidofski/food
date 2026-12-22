@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { readIngredients } from '@/ai/aiFallback';
 import { interpretEntry, readIngredientList } from '@/ai/deepseek';
 import { getApiKey, isAiEnabled } from '@/state/aiSettings';
-import { allBatches } from '@/data/db';
+import { allBatches, getBatch } from '@/data/db';
 import { datasetLookup } from '@/data/datasetLookup';
 import { loadFoods } from '@/data/foodRepository';
 import {
@@ -41,14 +41,26 @@ const kcal = (b: Batch): string => {
   return isKnownValue(v) ? `${Math.round(v).toLocaleString('en-US')} kcal` : 'energy unknown';
 };
 
+/**
+ * Saves an edit without losing portions eaten while the form was open: the form holds the batch as it was when it
+ * opened, and logging a portion meanwhile takes one off the stored row.
+ */
+async function saveEdited(was: Batch | undefined, next: Batch): Promise<void> {
+  const stored = was ? await getBatch(was.id) : undefined;
+  const eaten = was && stored ? was.portionsRemaining - stored.portionsRemaining : 0;
+  await saveBatch(eaten === 0 ? next : { ...next, portionsRemaining: Math.min(next.portionCount, Math.max(0, next.portionsRemaining - eaten)) });
+}
+
 type Props = {
   deps?: BatchDeps;
   /** Hands "a portion of <name>" to the log, where the warning gate runs as for any entry. */
   onLogPortion?: (text: string) => void;
+  /** Changes when a portion may have been eaten, so the counts are read again. */
+  reloadToken?: number;
 };
 
 /** The fridge list, and the form that makes a batch or edits one. */
-export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion }: Props) {
+export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, reloadToken = 0 }: Props) {
   const [batches, setBatches] = useState<Batch[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState<Batch | 'new' | null>(null);
@@ -62,7 +74,7 @@ export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion }: 
       })
       .catch(() => setLoadError(true));
   }, []);
-  useEffect(load, [load]);
+  useEffect(load, [load, reloadToken]);
 
   async function onRecook(b: Batch) {
     await saveBatch(recook(b));
@@ -198,7 +210,7 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
     if (!result) return;
     setBusy(true);
     try {
-      await saveBatch(result.batch);
+      await saveEdited(batch, result.batch);
       await refreshBatches();
       onSaved();
     } catch (e) {
@@ -368,7 +380,7 @@ function BatchFigures({ batch, onSaved, onCancel }: { batch: Batch; onSaved: () 
       const applied = applyCorrection({ nutrients: batch.nutrientsPerPortion, coverage: batch.coverage }, correction);
       // A typed number is the person's own reading, so the batch is self-reported; a correction that only clears puts none of theirs in, so it marks nothing.
       const typed = Object.values(correction).some((v) => typeof v === 'number');
-      await saveBatch({ ...batch, nutrientsPerPortion: applied.nutrients, coverage: applied.coverage, ...(typed ? { selfReported: true } : {}) });
+      await saveEdited(batch, { ...batch, nutrientsPerPortion: applied.nutrients, coverage: applied.coverage, ...(typed ? { selfReported: true } : {}) });
       onSaved();
     } catch (err) {
       setError(`Could not save: ${err instanceof Error ? err.message : String(err)}`);

@@ -121,8 +121,33 @@ function holdsNothing(d: IDBPDatabase<FoodDiaryDB>): boolean {
  * the one thing it must not do is guess. It throws instead, and the diary reports that it could not be read,
  * which is recoverable; a wrong delete is not.
  */
+let blocked = false;
+const blockedListeners = new Set<() => void>();
+function setBlocked(now: boolean): void {
+  if (blocked === now) return;
+  blocked = now;
+  blockedListeners.forEach((fn) => fn());
+}
+/** True while the diary cannot open because an older copy of the app has it open in another tab or window. */
+export const isDbBlocked = (): boolean => blocked;
+export function onDbBlocked(fn: () => void): () => void {
+  blockedListeners.add(fn);
+  return () => { blockedListeners.delete(fn); };
+}
+
+const openNow = () =>
+  openDB<FoodDiaryDB>(DB_NAME, DB_VERSION, {
+    upgrade: (d) => create(d),
+    blocked: () => setBlocked(true),
+    // A newer copy of the app is waiting to upgrade. Letting go here is what lets it open.
+    blocking: (_have, _wanted, event) => {
+      (event.target as IDBDatabase).close();
+      dbPromise = null;
+    },
+  }).finally(() => setBlocked(false));
+
 async function open(): Promise<IDBPDatabase<FoodDiaryDB>> {
-  const first = await openDB<FoodDiaryDB>(DB_NAME, DB_VERSION, { upgrade: (d) => create(d) });
+  const first = await openNow();
   const missing = missingStores(first);
   if (missing.length === 0) return first;
 
@@ -134,7 +159,7 @@ async function open(): Promise<IDBPDatabase<FoodDiaryDB>> {
 
   first.close();
   await deleteDB(DB_NAME);
-  return openDB<FoodDiaryDB>(DB_NAME, DB_VERSION, { upgrade: (d) => create(d) });
+  return openNow();
 }
 
 function db(): Promise<IDBPDatabase<FoodDiaryDB>> {
@@ -302,6 +327,21 @@ export async function deleteEntry(id: string): Promise<boolean> {
   if (live) await tx.store.put({ ...row, state: 'deleted' });
   await tx.done;
   return live;
+}
+
+/**
+ * Tombstones an entry that was just added, following it to its live row if it has been changed since: the change is
+ * stored as a new row, and it is that row that counts. `already` means it had been deleted; `missing` means nothing
+ * could be taken back.
+ */
+export async function takeBackEntry(id: string): Promise<'removed' | 'already' | 'missing'> {
+  const tx = (await db()).transaction('entries', 'readwrite');
+  let row = await tx.store.get(id);
+  for (let i = 0; i < 1000 && row?.state === 'superseded' && row.supersededBy !== undefined; i++) row = await tx.store.get(row.supersededBy);
+  const live = row?.state === 'active';
+  if (row && live) await tx.store.put({ ...row, state: 'deleted' });
+  await tx.done;
+  return live ? 'removed' : row?.state === 'deleted' ? 'already' : 'missing';
 }
 
 // ---- custom foods ----

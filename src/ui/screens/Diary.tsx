@@ -1,3 +1,4 @@
+import { useToday } from '@/ui/useToday';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { countActiveEntries, getProfile } from '@/data/db';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
@@ -56,20 +57,24 @@ export default function Diary({
   reloadToken?: number;
   /** Bumped only when health figures or workouts were brought in, so the day's form shows them and is otherwise left alone. */
   healthToken?: number;
-  /** Told which day is on screen, so the log button adds to that day. */
-  onDayShown?: (dayKey: string) => void;
+  /** Told which day is on screen, so the log button adds to that day. Null for today, whichever day that is by then. */
+  onDayShown?: (dayKey: string | null) => void;
   /** Opens the log sheet for one meal of the day on screen. */
   onAdd?: (place: Place) => void;
 }) {
   const now = deps.now();
-  const todayKey = last7DayKeys(now)[6]!;
+  // When the day turns while the diary is up, whoever was looking at today goes on looking at today.
+  const todayKey = useToday(deps.now, (was, is) => {
+    setDayKey((k) => (k === was ? is : k));
+    setWeekEnd((k) => (k === was ? is : k));
+  });
   /** The last day of the week on the strip. */
   const [weekEnd, setWeekEnd] = useState(todayKey);
   const keys = useMemo(() => last7DayKeys(new Date(`${weekEnd}T12:00:00`)), [weekEnd]);
   const [dayKey, setDayKey] = useState(todayKey);
   const shownRef = useRef(onDayShown);
   shownRef.current = onDayShown;
-  useEffect(() => { shownRef.current?.(dayKey); }, [dayKey]);
+  useEffect(() => { shownRef.current?.(dayKey === todayKey ? null : dayKey); }, [dayKey, todayKey]);
 
   /** Moves to a day, bringing the strip along when the day is not on it. Never past today. */
   const goTo = (key: string) => {
@@ -225,14 +230,14 @@ export default function Diary({
         // it has something in it.
         if (g === 'earlier' && slot.entryCount === 0) return null;
         return (
-          <MealSection key={g} group={g} totals={slot} {...(onAdd && g !== 'earlier' ? { onAdd: () => onAdd({ dayKey, meal: g }) } : {})}>
+          <MealSection key={g} group={g} totals={slot} {...(onAdd && g !== 'earlier' ? { onAdd: () => onAdd({ dayKey: dayKey === todayKey ? localDayKey(deps.now()) : dayKey, meal: g }) } : {})}>
             <ul>{dayEntries.filter((e) => (g === 'earlier' ? mealTotals([e], dayKey).earlier.entryCount > 0 : e.meal === g)).map(row)}</ul>
           </MealSection>
         );
       })}
 
       <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} />
-      <DayHealthForm key={healthToken} dayKey={dayKey} profile={profile} now={now} />
+      <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} />
     </main>
   );
 }

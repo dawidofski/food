@@ -92,7 +92,7 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
     <section aria-labelledby="samsung-h" className="space-y-3 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
       <h3 id="samsung-h" className="text-base font-semibold">Samsung Health, from its export</h3>
       <p className="text-sm">
-        For what Health Connect does not carry: sleep scores, energy burned, and anything older than a month. In Samsung
+        For what the helper does not bring in: sleep scores, energy burned, and anything older than a month. In Samsung
         Health open Settings, Download personal data. Then choose what it made here.
       </p>
       <div className="flex flex-wrap gap-2">

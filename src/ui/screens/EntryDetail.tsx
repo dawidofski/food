@@ -3,6 +3,7 @@ import { localDayKey } from '@/domain/dayBoundary';
 import { isKnownValue } from '@/domain/nutrients';
 import type { Correction } from '@/domain/corrections';
 import { deleteEntry } from '@/data/db';
+import { mealHint } from '@/domain/parseEntry';
 import { offProductMeta } from '@/data/offCache';
 import { revisionOf, useEntryFlow, type FlowDeps } from '@/state/useEntryFlow';
 import type { DiaryEntry, Level } from '@/types/diary';
@@ -117,7 +118,10 @@ export default function EntryDetail({
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
-    void flow.submit(text, { revises: revisionOf(entry) });
+    // Words that name another meal than before move the entry to it. Unchanged ones do not: it may have been moved by hand.
+    const said = mealHint(text).meal;
+    const moved = said !== undefined && said !== mealHint(entry.rawText).meal;
+    void flow.submit(text, { revises: { ...revisionOf(entry), ...(moved ? { meal: said } : {}) } });
   };
 
   const onSaveFigures = (e: FormEvent<HTMLFormElement>) => {

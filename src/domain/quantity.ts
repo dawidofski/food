@@ -1,5 +1,11 @@
 /** A parsed amount. Weight/volume units set `grams`; kitchen units set `count` + `unitLabel` only. */
-export type Quantity = { count?: number; grams?: number; unitLabel?: string };
+export type Quantity = {
+  count?: number;
+  grams?: number;
+  unitLabel?: string;
+  /** No amount was given and one helping is taken for granted. "Almonds" is a handful; "1 almond" is one almond. */
+  assumed?: true;
+};
 
 const NUMBER_WORDS: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,

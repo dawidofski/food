@@ -228,6 +228,9 @@ export function resolveKnownFood(source: FoodSource, food: DatasetFood, grams: n
   return { refs: [ref], nutrients: total, coverage, classification: food.classification, needsHelp: [], confidence: 1 };
 }
 
+/** Units that are a part of the food and not one of them: "a chorizo" is not one slice of it, though "an almond" is one almond. */
+const PART_OF = /\b(slice|square|piece|crisp)\b/;
+
 /**
  * The helping an everyday word stands for ("bread", "2 eggs"), and the same when the unit typed is the one that
  * helping is measured in ("a bowl of cereal", "a can of cola"). Undefined otherwise: the food's own portions decide.
@@ -238,7 +241,7 @@ function servingOf(q: Quantity, hit: LookupHit): { grams: number; label: string 
   if (count === undefined || !Number.isFinite(count) || count <= 0 || count > MAX_COUNT) return undefined;
   const { each, ...helping } = hit.serving;
   let one: { grams: number; label: string } | undefined;
-  if (q.unitLabel === undefined) one = count !== 1 && each ? each : helping;
+  if (q.unitLabel === undefined) one = each && (count !== 1 || (!q.assumed && !PART_OF.test(each.label))) ? each : helping;
   else {
     const named = new RegExp(`^1 (?:(?:small|thin|medium) )?${q.unitLabel}\\b`);
     one = [helping, ...(each ? [each] : [])].find((x) => named.test(x.label));
@@ -263,7 +266,7 @@ export function splitWith(items: ParsedItem[], lookup: FoodLookup): ParsedItem[]
       const own = i === 0 ? null : parseQuantity(p);
       return i === 0
         ? { rawFragment: item.rawFragment, quantity: item.quantity, foodQuery: p }
-        : { rawFragment: p, quantity: own?.quantity ?? { count: 1 }, foodQuery: own?.rest ?? p };
+        : { rawFragment: p, quantity: own?.quantity ?? { count: 1, assumed: true }, foodQuery: own?.rest ?? p };
     });
     return split.every((s) => s.foodQuery !== '' && lookup.search(s.foodQuery, 1).length > 0) ? split : [item];
   });

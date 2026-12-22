@@ -4,7 +4,7 @@ import { allSavedMeals as allMealsFromDb, putSavedMeal as putMealInDb } from '@/
 import { mealFromEntry } from '@/domain/savedMeals';
 import SavedMeals from '@/ui/components/SavedMeals';
 import { useHoldUpdates } from '@/state/updates';
-import { eatenFoods, lastFragment, lastSameMeal, suggestFoods, usualFor, type Picked, type Suggestion } from '@/state/suggest';
+import { amountText, asPicked, eatenFoods, lastFragment, lastSameMeal, suggestFoods, usualFor, type Picked, type Suggestion } from '@/state/suggest';
 import { defaultDeps, useEntryFlow, type FlowDeps, type Outcome, type Place } from '@/state/useEntryFlow';
 import { localDayKey } from '@/domain/dayBoundary';
 import { mealFromClock } from '@/domain/meals';
@@ -13,6 +13,7 @@ import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
 import Plate from '@/ui/components/Plate';
 import VoiceInput from '@/ui/components/VoiceInput';
 import { fmtGrams } from '@/ui/format';
+import { useToday } from '@/ui/useToday';
 import EntryRow from '@/ui/components/EntryRow';
 import WarningGate, { CheckNotes, ResolvedLines } from './WarningGate';
 import { FoodEditor } from './MyFoods';
@@ -54,8 +55,7 @@ export default function Log({
   /** The barcode scanner's seam, injected by tests so nothing touches a camera or the network. */
   scan?: ScanDeps;
 }) {
-  const todayKey = localDayKey(deps.now());
-  const [dayKey, setDayKey] = useState(startPlace?.dayKey ?? todayKey);
+  const [dayKey, setDayKey] = useState(startPlace?.dayKey ?? localDayKey(deps.now()));
   const [meal, setMeal] = useState<MealSlot>(startPlace?.meal ?? mealFromClock(deps.now()));
   const flow = useEntryFlow(deps, { dayKey, meal });
   const [plate, setPlate] = useState<Picked[]>([]);
@@ -65,9 +65,17 @@ export default function Log({
   const [pickNote, setPickNote] = useState<string | null>(null);
   const box = useRef<HTMLInputElement | null>(null);
   const [draft, setDraft] = useState(initialDraft);
+  // Left open overnight with nothing in it, the sheet moves on to the new day. Food already typed keeps the day it had.
+  const todayKey = useToday(deps.now, (was, is) => {
+    if (draft.trim() !== '' || plate.length > 0) return;
+    setDayKey((k) => (k === was ? is : k));
+    setMeal(mealFromClock(deps.now()));
+  });
   const [recent, setRecent] = useState<DiaryEntry[]>([]);
   /** The name to start the editor with, or null when the editor is closed. */
   const [editorName, setEditorName] = useState<string | null>(null);
+  /** True when the editor was opened from a scan, so the food it makes is a new thing eaten and not the word just typed. */
+  const [fromScan, setFromScan] = useState(false);
   /** True while the barcode panel is open. A scan proposes a food; it never adds one. */
   const [scanning, setScanning] = useState(startScanning);
   /** One attempt per entry: asking twice spends the person's money for the same answer. */
@@ -126,10 +134,36 @@ export default function Log({
 
   /** The finished words stay in the box; the half-typed one becomes a food on the plate. */
   const pick = (s: Suggestion) => {
-    setPlate((p) => [...p, { source: s.source, foodId: s.foodId, name: s.name, grams: s.grams, unit: s.unit }]);
+    setPlate((p) => [...p, { source: s.source, foodId: s.foodId, name: s.name, grams: s.grams, unit: s.unit, ...(s.unweighed ? { unweighed: true as const } : {}) }]);
     setDraft(lastFragment(draft).before);
     setPickNote(null);
     box.current?.focus();
+  };
+
+  /** Something is already waiting to be logged. Logging closes this sheet, so anything else has to join it, not replace it. */
+  const pending = plate.length > 0 || draft.trim() !== '';
+
+  /** Puts foods on the plate beside what is there. Returns the ones that are gone; when there are any, nothing is added. */
+  const addToPlate = (refs: FoodRef[]): FoodRef[] => {
+    const picked = refs.map((r) => asPicked(r, deps.lookup));
+    const missing = refs.filter((_, i) => picked[i] === undefined);
+    if (missing.length === 0) {
+      setPlate((p) => [...p, ...picked.filter((x): x is Picked => x !== undefined)]);
+      setPickNote(null);
+      window.scrollTo?.({ top: 0 });
+      box.current?.focus();
+    }
+    return missing;
+  };
+
+  const again = (e: DiaryEntry) => {
+    setEditorName(null);
+    if (!pending) { void flow.relog(e); return; }
+    if (e.correctedKeys && e.correctedKeys.length > 0) {
+      setPickNote('You corrected that entry’s figures by hand, so it can only be logged by itself. Log or clear what is above first.');
+    } else if (e.items.length === 0 || addToPlate(e.items).length > 0) {
+      setPickNote('A food in that entry is not among your foods any more, so it was not added.');
+    }
   };
 
   const logRefs = (refs: Pick<FoodRef, 'source' | 'foodId' | 'grams' | 'portionLabel'>[], typed: string) => {
@@ -223,7 +257,7 @@ export default function Log({
                   )}
                 </span>
                 <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">
-                  {s.why === 'eaten' ? 'logged before · ' : s.why === 'own' ? 'yours · ' : ''}{fmtGrams(s.grams)}
+                  {s.why === 'eaten' ? 'logged before · ' : s.why === 'own' ? 'yours · ' : ''}{amountText(s, fmtGrams)}
                 </span>
               </button>
             </li>
@@ -247,10 +281,13 @@ export default function Log({
         <ScanBarcode
           {...(scan ? { deps: scan } : {})}
           onClose={() => setScanning(false)}
-          onEnterManually={() => { setScanning(false); setEditorName(''); }}
+          onEnterManually={() => { setScanning(false); setFromScan(true); setEditorName(''); }}
           onLog={(food, grams, text) => {
             setScanning(false);
-            setDraft('');
+            if (pending) {
+              setPlate((p) => [...p, { source: 'off', foodId: food.id, name: food.name, grams, unit: { grams, label: `${Math.round(grams)} g` } }]);
+              return;
+            }
             void flow.submitKnownFood(food, grams, text);
           }}
         />
@@ -287,12 +324,16 @@ export default function Log({
         <section className="rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
           <FoodEditor
             initialName={editorName.charAt(0).toUpperCase() + editorName.slice(1)}
-            onCancel={() => setEditorName(null)}
+            onCancel={() => { setEditorName(null); setFromScan(false); }}
             onSaved={(saved) => {
               setEditorName(null);
-              // The food now exists, so the same text can resolve. Opened from a scan that found nothing there is
-              // no earlier text, so the new food's own name is put in the box ready to log.
-              if (plate.length > 0) send();
+              // Made for a scan that found nothing, it goes on the plate with its amount to check, beside anything
+              // already there. Made for a word that was not known, that same text can now be read.
+              if (fromScan) {
+                setFromScan(false);
+                const { grams, label } = saved.referencePortion;
+                setPlate((p) => [...p, { source: 'custom', foodId: saved.id, name: saved.name, grams, unit: { grams, label } }]);
+              } else if (plate.length > 0) send();
               else if (flow.lastText.trim() !== '') void flow.submit(flow.lastText);
               else setDraft(saved.name);
             }}
@@ -408,7 +449,7 @@ export default function Log({
       <SavedMeals
         reloadToken={mealsToken}
         store={deps.store}
-        onLog={(m) => flow.submitSavedMeal(m)}
+        onLog={(m) => (pending ? Promise.resolve(addToPlate(m.refs)) : flow.submitSavedMeal(m))}
       />
 
       {naming && (
@@ -475,10 +516,7 @@ export default function Log({
               <EntryRow
                 key={e.id}
                 entry={e}
-                onRelog={() => {
-                  setEditorName(null);
-                  void flow.relog(e);
-                }}
+                onRelog={() => again(e)}
                 onSaveMeal={(row) => { setNaming(row); setMealNote(null); }}
               />
             ))}
