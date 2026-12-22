@@ -7,6 +7,11 @@ export type LookupHit = {
   food: DatasetFood;
   /** Fuse convention (0 best). Not a quality signal: see resolveItems. */
   score: number;
+  /**
+   * One helping of this food when the words were an everyday name for it ("bread", "leche"). It replaces the ranking
+   * of the dataset's own portions for a bare count, and only for that. Absent means the portions decide.
+   */
+  serving?: { grams: number; label: string; each?: { grams: number; label: string } };
 };
 
 /**

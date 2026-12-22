@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { countActiveEntries, getProfile } from '@/data/db';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
-import { last7DayKeys, localDayRange } from '@/domain/dayBoundary';
+import { last7DayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import type { ReportedExpenditure } from '@/domain/expenditure';
 import { isKnownValue } from '@/domain/nutrients';
 import { computeTargets } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS } from '@/domain/totals';
 import { requestPersistenceOnce } from '@/state/persistentStorage';
 import { defaultDeps, type FlowDeps } from '@/state/useEntryFlow';
+import type { Place } from '@/state/useEntryFlow';
 import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import DayFigures from '@/ui/components/DayFigures';
 import DayHealthForm from '@/ui/components/DayHealthForm';
+import DayWorkouts from '@/ui/components/DayWorkouts';
 import MealSection from '@/ui/components/MealSection';
 import BackupNudge from '@/ui/components/BackupNudge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
@@ -30,9 +32,18 @@ function dayLabel(key: string): string {
   return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
 }
 
+const shiftDay = (key: string, days: number): string => {
+  const d = new Date(`${key}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return localDayKey(d);
+};
+
 export default function Diary({
   deps = defaultDeps,
   reloadToken = 0,
+  healthToken = 0,
+  onDayShown,
+  onAdd,
 }: {
   deps?: FlowDeps;
   /**
@@ -43,11 +54,35 @@ export default function Diary({
    * reads "Nothing logged on this day" about food that is already saved.
    */
   reloadToken?: number;
+  /** Bumped only when health figures or workouts were brought in, so the day's form shows them and is otherwise left alone. */
+  healthToken?: number;
+  /** Told which day is on screen, so the log button adds to that day. */
+  onDayShown?: (dayKey: string) => void;
+  /** Opens the log sheet for one meal of the day on screen. */
+  onAdd?: (place: Place) => void;
 }) {
   const now = deps.now();
   const todayKey = last7DayKeys(now)[6]!;
-  const keys = useMemo(() => last7DayKeys(new Date(`${todayKey}T12:00:00`)), [todayKey]);
+  /** The last day of the week on the strip. */
+  const [weekEnd, setWeekEnd] = useState(todayKey);
+  const keys = useMemo(() => last7DayKeys(new Date(`${weekEnd}T12:00:00`)), [weekEnd]);
   const [dayKey, setDayKey] = useState(todayKey);
+  const shownRef = useRef(onDayShown);
+  shownRef.current = onDayShown;
+  useEffect(() => { shownRef.current?.(dayKey); }, [dayKey]);
+
+  /** Moves to a day, bringing the strip along when the day is not on it. Never past today. */
+  const goTo = (key: string) => {
+    const to = key > todayKey ? todayKey : key;
+    setDayKey(to);
+    if (!keys.includes(to)) setWeekEnd(to > shiftDay(todayKey, -7) ? todayKey : shiftDay(to, 3));
+  };
+  const moveWeek = (days: number) => {
+    const end = shiftDay(weekEnd, days);
+    const next = end > todayKey ? todayKey : end;
+    setWeekEnd(next);
+    setDayKey(shiftDay(next, keys.indexOf(dayKey) - 6));
+  };
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -61,7 +96,7 @@ export default function Diary({
     let live = true;
     getProfile().then((p) => { if (live) setProfile(p); }, () => undefined);
     return () => { live = false; };
-  }, []);
+  }, [healthToken]);
 
   // The same guarded path the missing screen and the warning engine use, so the three cannot disagree about the
   // figure behind the targets. It cannot reject: an unreadable store means the formula is used.
@@ -69,7 +104,7 @@ export default function Diary({
     let live = true;
     void loadReportedEnergy(deps.now(), deps.store.healthDaysBetween).then((r) => { if (live) setReported(r); });
     return () => { live = false; };
-  }, [deps, reload, reloadToken]);
+  }, [deps, reload, reloadToken, healthToken]);
 
   /**
    * Ask the browser once to keep this app's data. Here rather than at start-up because the diary is a resting
@@ -120,8 +155,10 @@ export default function Diary({
       <button type="button" onClick={() => setOpenId(e.id)} className="min-h-14 w-full py-2 text-left">
         <span className="block text-base">{e.rawText}</span>
         <span className="block text-xs text-slate-600 dark:text-slate-400">
-          {timeOf(e.at)}
-          {isKnownValue(e.nutrients.energyKcal) && ` · ${fmtAmount(e.nutrients.energyKcal)} kcal`}
+          {[
+            ...(e.timeUnknown ? [] : [timeOf(e.at)]),
+            ...(isKnownValue(e.nutrients.energyKcal) ? [`${fmtAmount(e.nutrients.energyKcal)} kcal`] : []),
+          ].join(' · ')}
           {e.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
           {e.items.some((i) => i.source === 'off') && <OpenFoodFactsBadge />}
           <CorrectedBadge keys={e.correctedKeys} />
@@ -132,7 +169,25 @@ export default function Diary({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Diary</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Diary</h1>
+        <div className="flex items-center gap-1">
+          {dayKey !== todayKey && (
+            <button type="button" onClick={() => goTo(todayKey)} className="min-h-11 px-2 text-sm underline">Today</button>
+          )}
+          <button type="button" aria-label="A week earlier" onClick={() => moveWeek(-7)} className="min-h-11 min-w-11 text-xl">‹</button>
+          <label htmlFor="diary-day" className="sr-only">Go to a day</label>
+          <input
+            id="diary-day"
+            type="date"
+            value={dayKey}
+            max={todayKey}
+            onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) goTo(e.target.value); }}
+            className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-sm"
+          />
+          <button type="button" aria-label="A week later" disabled={weekEnd >= todayKey} onClick={() => moveWeek(7)} className="min-h-11 min-w-11 text-xl disabled:opacity-30">›</button>
+        </div>
+      </div>
 
       <nav aria-label="Days" className="grid grid-cols-7 gap-1">
         {keys.map((k) => (
@@ -155,6 +210,7 @@ export default function Diary({
 
       {loaded && !loadError && (
         <DayFigures
+          headline
           totals={totals}
           targets={targets}
           {...(profile?.activityLevel ? { activityLevel: profile.activityLevel } : {})}
@@ -169,13 +225,14 @@ export default function Diary({
         // it has something in it.
         if (g === 'earlier' && slot.entryCount === 0) return null;
         return (
-          <MealSection key={g} group={g} totals={slot}>
+          <MealSection key={g} group={g} totals={slot} {...(onAdd && g !== 'earlier' ? { onAdd: () => onAdd({ dayKey, meal: g }) } : {})}>
             <ul>{dayEntries.filter((e) => (g === 'earlier' ? mealTotals([e], dayKey).earlier.entryCount > 0 : e.meal === g)).map(row)}</ul>
           </MealSection>
         );
       })}
 
-      <DayHealthForm dayKey={dayKey} profile={profile} now={now} />
+      <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} />
+      <DayHealthForm key={healthToken} dayKey={dayKey} profile={profile} now={now} />
     </main>
   );
 }

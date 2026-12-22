@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { Outcome, Place } from '@/state/useEntryFlow';
 import Log from '@/ui/screens/Log';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -28,9 +29,18 @@ export default function LogOverlay({
   initialDraft,
   onClose,
   returnFocusTo,
+  place,
+  startScanning = false,
+  onLogged,
 }: {
   open: boolean;
   initialDraft: string;
+  /** The day and meal the sheet starts on. Absent means now. */
+  place?: Place;
+  /** Opens on the barcode camera instead of the box. */
+  startScanning?: boolean;
+  /** Told what was saved, just before the sheet closes itself. */
+  onLogged?: (outcome: Outcome) => void;
   onClose: () => void;
   /**
    * Where focus goes when this closes. Passed in rather than read from `document.activeElement` at open: not
@@ -107,8 +117,10 @@ export default function LogOverlay({
       onCloseRef.current();
     };
     window.addEventListener('popstate', onPop);
-    // Focus the panel itself rather than guessing a control: the Log screen's first field may not be mounted yet.
-    panel.current?.focus();
+    // Straight to the box, so the keyboard is already up; not when the camera is what was asked for. The panel takes
+    // focus when there is no box, so focus is never left behind on the page underneath.
+    const box = startScanning ? null : panel.current?.querySelector<HTMLElement>('#entry-text');
+    (box ?? panel.current)?.focus();
     return () => {
       window.removeEventListener('popstate', onPop);
       setConfirming(false);
@@ -119,7 +131,7 @@ export default function LogOverlay({
     };
     // `onClose` is deliberately absent: it lives in a ref. See `onCloseRef`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, push, returnFocusTo]);
+  }, [open, push, returnFocusTo]); // `startScanning` only matters at the moment of opening
 
   if (!open) return null;
 
@@ -180,6 +192,9 @@ export default function LogOverlay({
         <Log
           key={initialDraft}
           initialDraft={initialDraft}
+          {...(place ? { place } : {})}
+          startScanning={startScanning}
+          {...(onLogged ? { onLogged: (o: Outcome) => { onLogged(o); leave(); } } : {})}
           onUnsavedWork={(u) => {
             unsaved.current = u;
           }}

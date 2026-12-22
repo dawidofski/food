@@ -44,16 +44,19 @@ describe('logging from the sheet, then looking at the diary behind it', () => {
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: /^log$/i })); });
 
     // Pass the gate if it appears; a quiet entry commits on its own.
-    await waitFor(() => expect(screen.getByText(/added\.|add anyway/i)).toBeInTheDocument(), { timeout: 8000 });
+    await waitFor(() => expect(screen.queryByTestId('logged-toast') ?? screen.queryByText(/add anyway/i)).not.toBeNull(), { timeout: 8000 });
     const anyway = screen.queryByRole('button', { name: /add anyway/i });
     if (anyway) await act(async () => { fireEvent.click(anyway); });
-    await screen.findByText(/added\./i, undefined, { timeout: 8000 });
-
-    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Close' })); });
+    await screen.findByTestId('logged-toast', undefined, { timeout: 8000 });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     // The diary behind must now know about it.
     await waitFor(() => expect(screen.queryByText(/nothing logged on this day/i)).toBeNull(), { timeout: 8000 });
     expect(await screen.findByText(/two eggs/i)).toBeInTheDocument();
+
+    // One tap takes it back out, and the day behind says so too.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+    await waitFor(() => expect(screen.queryByText(/two eggs/i)).toBeNull(), { timeout: 8000 });
+    expect(await screen.findByText(/nothing logged on this day/i)).toBeInTheDocument();
   }, 40000);
 });

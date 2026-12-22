@@ -14,8 +14,9 @@ export function fmtAmount(n: number): string {
 const FIGURE_WORD: Record<TargetDirection, string> = { floor: 'target', ceiling: 'limit', none: 'goal' };
 
 /**
- * One nutrient against its target, with the target marked. Calm and neutral on purpose: this is not a warning surface,
- * so there is no alarm colour whether the figure is below or above the mark.
+ * One nutrient against its target, with the target marked. The bar turns amber once a LIMIT is passed and green once
+ * something to reach is reached, so the day can be read at a glance; energy is neither, and never changes colour. The
+ * colour is never the only sign: passing a limit is written out beside the figure too.
  *
  * A total is shown plainly only when it is COMPLETE: `coverage` is 'known' AND the energy-covered share is full. Both
  * are checked because the share can read 1 while coverage is 'partial' (an entry with no energy figure is invisible to the
@@ -40,6 +41,12 @@ export default function NutrientBar({
   const shown = known && cov !== 'unknown' ? value : undefined;
   const okTarget = Number.isFinite(target) && target > 0;
   const okSecond = okTarget && secondMark !== undefined && Number.isFinite(secondMark.value) && secondMark.value > 0;
+  // A partly known total is a floor, so once it is past the mark it is certainly past it.
+  const past = shown !== undefined && okTarget && shown > target;
+  const reached = shown !== undefined && okTarget && shown >= target;
+  const direction = directionOf(nutrient);
+  const over = direction === 'ceiling' && past;
+  const fill = over ? 'bg-amber-600 dark:bg-amber-500' : direction === 'floor' && reached ? 'bg-emerald-700 dark:bg-emerald-500' : 'bg-sky-700 dark:bg-sky-500';
   const scale = okTarget ? Math.max(target, shown ?? 0, okSecond ? secondMark.value : 0) * 1.25 : 1;
   const fillPct = shown !== undefined && okTarget ? Math.min(100, (shown / scale) * 100) : 0;
   const tickPct = okTarget ? (target / scale) * 100 : 0;
@@ -74,7 +81,7 @@ export default function NutrientBar({
           aria-valuetext={valueText}
           className="relative h-3 rounded-full bg-slate-200 dark:bg-slate-800"
         >
-          <div className="absolute inset-y-0 left-0 rounded-full bg-sky-700 dark:bg-sky-500" style={{ width: `${fillPct}%` }} />
+          <div className={`absolute inset-y-0 left-0 rounded-full ${fill}`} style={{ width: `${fillPct}%` }} />
           {okTarget && <div aria-hidden data-mark="main" className="absolute -inset-y-1 w-0.5 bg-slate-900 dark:bg-slate-100" style={{ left: `${tickPct}%` }} />}
           {okSecond && <div aria-hidden data-mark="second" className="absolute -inset-y-0.5 w-0.5 bg-slate-500 dark:bg-slate-400" style={{ left: `${secondPct}%` }} />}
         </div>
@@ -82,6 +89,7 @@ export default function NutrientBar({
       {okSecond && (
         <span className="block text-xs text-slate-600 dark:text-slate-400">{`${secondMark.label}: ${fmtAmount(secondMark.value)} ${unit}`}</span>
       )}
+      {over && <span data-testid={`over-${nutrient}`} className="mr-2 text-sm font-semibold text-amber-800 dark:text-amber-300">Over the limit</span>}
       {complete ? (
         <span className="text-sm font-semibold">{`${fmtAmount(value)} ${unit}`}</span>
       ) : (

@@ -118,6 +118,27 @@ function merge(a: WarningCard, b: WarningCard): WarningCard {
   };
 }
 
+/**
+ * True when this card would only repeat what the person has already read today.
+ *
+ * Once a day's total is over a limit, every later meal, down to a handful of almonds, is over it too. Saying so each
+ * time is one message repeated until nobody reads it, and it puts a tap between the person and every entry. So a card
+ * about the day's total is shown once per level, and again only if it gets worse.
+ *
+ * Narrow on purpose. A safety card is never dropped, nor is anything about the food being logged right now: one
+ * claim on the card that is about this entry, or that has not been shown at this level, keeps the whole card.
+ */
+function alreadySaid(card: WarningCard, rules: Map<string, Rule>, shown: Context['shownToday']): boolean {
+  if (!shown || shown.length === 0) return false;
+  return [{ ruleId: card.ruleId, level: card.level }, ...card.merged].every((claim) => {
+    const rule = rules.get(claim.ruleId);
+    return (
+      rule !== undefined && rule.category === 'nutrition' && rule.scope === 'daily' &&
+      shown.some((s) => s.ruleId === claim.ruleId && RANK[s.level] >= RANK[claim.level])
+    );
+  });
+}
+
 export function evaluate(rules: Rule[], ctx: Context): { cards: WarningCard[]; questions: SafetyQuestion[]; failures: RuleFailure[] } {
   // Safety questions come first. An unanswered question means that rule raises no card, never a guess; the gate asks and re-evaluates.
   const questions: SafetyQuestion[] = [];
@@ -245,6 +266,9 @@ export function evaluate(rules: Rule[], ctx: Context): { cards: WarningCard[]; q
   // While any question is pending, only CRITICAL cards show, and only from rules that are not themselves waiting on an
   // answer. A question about rice must never swallow an allergen warning; everything below CRITICAL still waits, because
   // the gate re-evaluates once the question is answered.
-  const shown = questions.length > 0 ? merged.filter((m) => m.card.level === 'CRITICAL') : merged;
+  const byId = new Map(rules.map((r) => [r.id, r]));
+  // Before the cut to three, so a repeat never takes the place of something new.
+  const fresh = merged.filter((m) => !alreadySaid(m.card, byId, ctx.shownToday));
+  const shown = questions.length > 0 ? fresh.filter((m) => m.card.level === 'CRITICAL') : fresh;
   return { cards: shown.slice(0, MAX_CARDS).map((m) => m.card), questions, failures };
 }

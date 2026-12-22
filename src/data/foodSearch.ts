@@ -99,8 +99,14 @@ export function singularForms(w: string): string[] {
   return [canonical];
 }
 
+/**
+ * Accents are removed, not treated as punctuation: "jamón" has to be the one word "jamon", and splitting on the "ó"
+ * left "jam" and "n", so a food called "Jamón serrano" answered to "jam" and not to "jamon".
+ */
 function words(text: string): string[] {
   return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .split(' ')

@@ -1,23 +1,41 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { isAiEnabled } from '@/state/aiSettings';
 import { allSavedMeals as allMealsFromDb, putSavedMeal as putMealInDb } from '@/data/db';
 import { mealFromEntry } from '@/domain/savedMeals';
 import SavedMeals from '@/ui/components/SavedMeals';
 import { useHoldUpdates } from '@/state/updates';
-import { defaultDeps, useEntryFlow, type FlowDeps } from '@/state/useEntryFlow';
-import type { DiaryEntry } from '@/types/diary';
+import { eatenFoods, lastFragment, lastSameMeal, suggestFoods, usualFor, type Picked, type Suggestion } from '@/state/suggest';
+import { defaultDeps, useEntryFlow, type FlowDeps, type Outcome, type Place } from '@/state/useEntryFlow';
+import { localDayKey } from '@/domain/dayBoundary';
+import { mealFromClock } from '@/domain/meals';
+import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
+import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
+import Plate from '@/ui/components/Plate';
+import VoiceInput from '@/ui/components/VoiceInput';
+import { fmtGrams } from '@/ui/format';
 import EntryRow from '@/ui/components/EntryRow';
 import WarningGate, { CheckNotes, ResolvedLines } from './WarningGate';
 import { FoodEditor } from './MyFoods';
 import ScanBarcode, { type ScanDeps } from './ScanBarcode';
 
 const RECENT_LIMIT = 8;
+/** How far back "usual" looks. Long enough for a habit to show, short enough that an old one fades. */
+const USUAL_DAYS = 45;
+
+/** Which day the copied meal was on, seen from the day it is being copied to. */
+function sameDayName(from: string, to: string, todayKey: string): string {
+  if (to === todayKey) return dayName(from, todayKey);
+  return new Date(`${from}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
 
 export default function Log({
   deps = defaultDeps,
   initialDraft = '',
   scan,
   onUnsavedWork,
+  place: startPlace,
+  startScanning = false,
+  onLogged,
 }: {
   deps?: FlowDeps;
   initialDraft?: string;
@@ -27,16 +45,31 @@ export default function Log({
    * the same things are worth protecting from a service-worker reload and from a stray back swipe.
    */
   onUnsavedWork?: (unsaved: boolean) => void;
+  /** The day and meal to start on. Absent means now. */
+  place?: Place;
+  /** Opens with the barcode panel already up, for the home-screen shortcut. */
+  startScanning?: boolean;
+  /** Called when an entry has reached the diary. When it is given, the caller says so and this screen does not. */
+  onLogged?: (outcome: Outcome) => void;
   /** The barcode scanner's seam, injected by tests so nothing touches a camera or the network. */
   scan?: ScanDeps;
 }) {
-  const flow = useEntryFlow(deps);
+  const todayKey = localDayKey(deps.now());
+  const [dayKey, setDayKey] = useState(startPlace?.dayKey ?? todayKey);
+  const [meal, setMeal] = useState<MealSlot>(startPlace?.meal ?? mealFromClock(deps.now()));
+  const flow = useEntryFlow(deps, { dayKey, meal });
+  const [plate, setPlate] = useState<Picked[]>([]);
+  const [history, setHistory] = useState<DiaryEntry[]>([]);
+  /** Bumped when the food data has been read, so suggestions appear without another key press. */
+  const [ready, setReady] = useState(() => deps.isDataReady());
+  const [pickNote, setPickNote] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement | null>(null);
   const [draft, setDraft] = useState(initialDraft);
   const [recent, setRecent] = useState<DiaryEntry[]>([]);
   /** The name to start the editor with, or null when the editor is closed. */
   const [editorName, setEditorName] = useState<string | null>(null);
   /** True while the barcode panel is open. A scan proposes a food; it never adds one. */
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState(startScanning);
   /** One attempt per entry: asking twice spends the person's money for the same answer. */
   const [dishTried, setDishTried] = useState(false);
   const [dishFailed, setDishFailed] = useState(false);
@@ -49,33 +82,79 @@ export default function Log({
   useEffect(() => {
     let live = true;
     const now = deps.now();
-    const from = new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString();
+    const from = new Date(now.getTime() - USUAL_DAYS * 24 * 3600 * 1000).toISOString();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString();
     deps.store
       .entriesBetween(from, now.toISOString())
       .then((rows) => {
-        if (live) setRecent([...rows].reverse().slice(0, RECENT_LIMIT));
+        if (!live) return;
+        setHistory(rows);
+        setRecent([...rows].reverse().filter((e) => e.at >= weekAgo).slice(0, RECENT_LIMIT));
       })
       .catch(() => {
-        if (live) setRecent([]);
+        if (!live) return;
+        setHistory([]);
+        setRecent([]);
       });
     return () => {
       live = false;
     };
   }, [deps, flow.storedCount]);
 
+  useEffect(() => {
+    let live = true;
+    // The food list has to be in memory before anything can be suggested, and before a past food has a name.
+    deps.loadData().then(() => { if (live) setReady(deps.isDataReady()); }, () => undefined);
+    return () => { live = false; };
+  }, [deps]);
+
   // Once an entry is stored (added or cancelled) the field is cleared; editing a pending entry keeps the text.
   useEffect(() => {
-    if (flow.outcome) setDraft('');
+    if (!flow.outcome) return;
+    setDraft('');
+    setPlate([]);
   }, [flow.outcome]);
+
+  const slowDraft = useDeferredValue(draft);
+  const eaten = useMemo(() => eatenFoods(history), [history]);
+  const suggestions = useMemo(
+    () => (ready ? suggestFoods(lastFragment(slowDraft).fragment, deps.lookup, eaten) : []),
+    [ready, slowDraft, deps.lookup, eaten],
+  );
+  const usual = useMemo(() => (ready ? usualFor(history, meal, deps.lookup) : []), [ready, history, meal, deps.lookup]);
+  const same = useMemo(() => (ready ? lastSameMeal(history, meal, dayKey, deps.lookup) : undefined), [ready, history, meal, dayKey, deps.lookup]);
+
+  /** The finished words stay in the box; the half-typed one becomes a food on the plate. */
+  const pick = (s: Suggestion) => {
+    setPlate((p) => [...p, { source: s.source, foodId: s.foodId, name: s.name, grams: s.grams, unit: s.unit }]);
+    setDraft(lastFragment(draft).before);
+    setPickNote(null);
+    box.current?.focus();
+  };
+
+  const logRefs = (refs: Pick<FoodRef, 'source' | 'foodId' | 'grams' | 'portionLabel'>[], typed: string) => {
+    setPickNote(null);
+    void flow.submitPicked(refs, typed).then(
+      (missing) => { if (missing.length > 0) setPickNote('One of those foods is not among your foods any more, so nothing was logged.'); },
+      () => setPickNote('That could not be logged. Nothing has been saved.'),
+    );
+  };
+
+  /** Everything on the plate and everything typed, as one entry. */
+  const send = () => {
+    const typed = draft.replace(/[\s,;+]+$/, '');
+    if (plate.length === 0) void flow.submit(typed);
+    else logRefs(plate.map(({ source, foodId, grams }) => ({ source, foodId, grams })), typed);
+  };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     setEditorName(null);
-    void flow.submit(draft);
+    send();
   };
 
   // Typed text, an open food editor, a part-finished scan and a half-typed meal name are unsaved work too.
-  const typing = draft.trim() !== '' || editorName !== null || scanning || mealName.trim() !== '';
+  const typing = draft.trim() !== '' || plate.length > 0 || editorName !== null || scanning || mealName.trim() !== '';
   useHoldUpdates(typing);
 
   const gateOpen = flow.stage === 'gate' || flow.stage === 'questions';
@@ -92,23 +171,67 @@ export default function Log({
     onUnsavedWork?.(unsaved);
   }, [onUnsavedWork, unsaved]);
 
+  // Last, so the caller already knows there is nothing left to lose when it closes this screen.
+  const onLoggedRef = useRef(onLogged);
+  onLoggedRef.current = onLogged;
+  useEffect(() => {
+    if (flow.outcome?.action === 'added') onLoggedRef.current?.(flow.outcome);
+  }, [flow.outcome]);
+
+  const nothingYet = draft.trim() === '' && plate.length === 0 && !scanning && editorName === null && flow.stage === 'idle';
+
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
       <h1 className="text-xl font-semibold">What did you eat?</h1>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row">
+      <PlacePicker dayKey={dayKey} meal={meal} todayKey={todayKey} onDay={setDayKey} onMeal={setMeal} />
+
+      {plate.length > 0 && (
+        <Plate
+          items={plate}
+          onChange={(i, grams) => setPlate((p) => p.map((x, n) => (n === i ? { ...x, grams } : x)))}
+          onRemove={(i) => setPlate((p) => p.filter((_, n) => n !== i))}
+        />
+      )}
+
+      <form onSubmit={onSubmit} className="flex gap-2">
         <label htmlFor="entry-text" className="sr-only">What you ate</label>
         <input
           id="entry-text"
+          ref={box}
           type="text"
+          enterKeyHint="done"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="e.g. two hot dogs and a cola"
+          placeholder={plate.length > 0 ? 'Anything else?' : 'e.g. 2 eggs and toast'}
           autoComplete="off"
-          className="min-h-14 flex-1 rounded-xl border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
+          className="min-h-14 min-w-0 flex-1 rounded-xl border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
         />
         <button type="submit" className="min-h-14 rounded-xl bg-slate-900 dark:bg-slate-100 px-6 text-lg text-white dark:text-slate-900">Log</button>
       </form>
+      {pickNote !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{pickNote}</p>}
+
+      {suggestions.length > 0 && !gateOpen && flow.stage !== 'needsHelp' && flow.stage !== 'aiReview' && (
+        <ul aria-label="Foods that match" className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-300 dark:border-slate-700">
+          {suggestions.map((s) => (
+            <li key={`${s.source}:${s.foodId}`}>
+              <button type="button" onClick={() => pick(s)} className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left">
+                <span className="min-w-0">
+                  <span className="block text-base">{s.name}</span>
+                  {s.fullName.toLowerCase() !== s.name.toLowerCase() && (
+                    <span className="block truncate text-xs text-slate-600 dark:text-slate-400">{s.fullName}</span>
+                  )}
+                </span>
+                <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">
+                  {s.why === 'eaten' ? 'logged before · ' : s.why === 'own' ? 'yours · ' : ''}{fmtGrams(s.grams)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!scanning && plate.length === 0 && <VoiceInput text={draft} onText={setDraft} />}
 
       {!scanning && (
         <button
@@ -133,6 +256,30 @@ export default function Log({
         />
       )}
 
+      {nothingYet && same && (
+        <button
+          type="button"
+          onClick={() => logRefs(same.refs, '')}
+          className="min-h-14 w-full rounded-xl border-2 border-slate-900 dark:border-slate-100 px-4 py-2 text-left"
+        >
+          <span className="block text-base font-semibold">{`Same ${MEAL_NAME[meal].toLowerCase()} as ${sameDayName(same.dayKey, dayKey, todayKey)}`}</span>
+          <span className="block text-sm text-slate-700 dark:text-slate-300">{same.label}</span>
+        </button>
+      )}
+      {nothingYet && usual.length > 0 && (
+        <section aria-label={`Usual for ${MEAL_NAME[meal].toLowerCase()}`} className="space-y-1">
+          <h2 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">{`Usual for ${MEAL_NAME[meal].toLowerCase()}`}</h2>
+          <div className="flex flex-wrap gap-2">
+            {usual.map((u) => (
+              <button key={u.key} type="button" onClick={() => logRefs(u.refs, '')} className="min-h-11 rounded-full border border-slate-400 dark:border-slate-500 px-4 text-left text-base">
+                {u.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-400">One tap logs it, in the amount you had last time.</p>
+        </section>
+      )}
+
       {flow.stage === 'resolving' && <p className="text-sm text-slate-600 dark:text-slate-400">Checking&hellip;</p>}
       {flow.error && !gateOpen && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{flow.error}</p>}
 
@@ -145,7 +292,8 @@ export default function Log({
               setEditorName(null);
               // The food now exists, so the same text can resolve. Opened from a scan that found nothing there is
               // no earlier text, so the new food's own name is put in the box ready to log.
-              if (flow.lastText.trim() !== '') void flow.submit(flow.lastText);
+              if (plate.length > 0) send();
+              else if (flow.lastText.trim() !== '') void flow.submit(flow.lastText);
               else setDraft(saved.name);
             }}
           />
@@ -180,7 +328,7 @@ export default function Log({
                 Add &ldquo;{u.foodQuery}&rdquo; as my own food
               </button>
             ))}
-            {isAiEnabled() && (
+            {isAiEnabled() && plate.length === 0 && (
               <button
                 type="button"
                 onClick={() => { setDishTried(true); void flow.tryDish().then((ok) => { if (!ok) setDishFailed(true); }); }}
@@ -242,7 +390,7 @@ export default function Log({
         </section>
       )}
 
-      {flow.outcome && (
+      {flow.outcome && !(onLogged && flow.outcome.action === 'added') && (
         <section role="status" data-testid="outcome" className="space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3">
           {flow.outcome.action === 'added' ? (
             <>
@@ -327,10 +475,9 @@ export default function Log({
               <EntryRow
                 key={e.id}
                 entry={e}
-                onRelog={(t) => {
-                  setDraft(t);
+                onRelog={() => {
                   setEditorName(null);
-                  void flow.submit(t);
+                  void flow.relog(e);
                 }}
                 onSaveMeal={(row) => { setNaming(row); setMealNote(null); }}
               />

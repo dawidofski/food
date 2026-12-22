@@ -54,10 +54,13 @@ function figure(totals: DayTotals, key: NutrientKey, named = true): string | und
 export default function MealSection({
   group,
   totals,
+  onAdd,
   children,
 }: {
   group: MealGroup;
   totals: DayTotals;
+  /** Adds food to this meal on this day. Absent, and no button is drawn. */
+  onAdd?: () => void;
   /** The slot's entry rows. */
   children: ReactNode;
 }) {
@@ -67,11 +70,18 @@ export default function MealSection({
 
   return (
     <section aria-labelledby={`meal-${group}`} data-testid={`meal-${group}`} className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2 border-b border-slate-300 dark:border-slate-700 pt-3 pb-1">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-300 dark:border-slate-700 pt-3 pb-1">
         <h3 id={`meal-${group}`} className="text-sm font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
           {GROUP_LABEL[group]}
         </h3>
-        <span className="text-sm text-slate-700 dark:text-slate-300">{empty ? '—' : (energy ?? '')}</span>
+        <span className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          {empty ? '—' : (energy ?? '')}
+          {onAdd && (
+            <button type="button" onClick={onAdd} aria-label={`Add to ${GROUP_LABEL[group].toLowerCase()}`} className="-my-1 min-h-11 min-w-11 rounded-full border border-slate-400 dark:border-slate-500 text-xl leading-none">
+              +
+            </button>
+          )}
+        </span>
       </div>
       {!empty && subs.length > 0 && (
         <p className="text-xs text-slate-600 dark:text-slate-400">{subs.join(' · ')}</p>

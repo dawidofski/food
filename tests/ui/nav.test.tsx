@@ -17,12 +17,12 @@ const nav = async () => {
 };
 
 describe('the main navigation', () => {
-  test('offers four destinations, each with a name a screen reader can read', async () => {
+  test('offers five destinations, each with a name a screen reader can read', async () => {
     const n = await nav();
-    for (const name of ['Diary', 'Trends', 'Food', 'Settings']) {
+    for (const name of ['Diary', 'Goals', 'Trends', 'Food', 'Settings']) {
       expect(n.getByRole('button', { name })).toBeInTheDocument();
     }
-    expect(n.getAllByRole('button')).toHaveLength(4);
+    expect(n.getAllByRole('button')).toHaveLength(5);
   });
 
   test('marks the open tab and no other', async () => {

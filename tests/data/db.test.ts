@@ -150,7 +150,7 @@ describe('beyond the brief', () => {
   });
 
   test('decrementBatchPortion on a missing id neither throws nor creates a row', async () => {
-    await expect(decrementBatchPortion('ghost')).resolves.toBeUndefined();
+    await expect(decrementBatchPortion('ghost')).resolves.toBe(false);
     expect(await getBatch('ghost')).toBeUndefined();
     expect(await allBatches()).toEqual([]);
   });

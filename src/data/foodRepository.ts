@@ -18,6 +18,7 @@ let state: DatasetState = 'unloaded';
 let inflight: Promise<void> | null = null;
 let generation = 0;
 let byId = new Map<string, DatasetFood>();
+let byName = new Map<string, DatasetFood>();
 let index: SearchIndex | null = null;
 
 /** BASE_URL always ends in exactly one slash, so `${base}data/...` never has a double slash. */
@@ -46,11 +47,13 @@ async function doLoad(fetchImpl: typeof fetch, gen: number): Promise<void> {
     if (gen !== generation) return; // reset while in flight; drop the result
     const loaded = data as DatasetFood[];
     byId = new Map(loaded.map((f) => [f.id, f]));
+    byName = new Map(loaded.map((f) => [f.name, f]));
     index = buildSearchIndex(loaded);
     state = 'ready';
   } catch {
     if (gen !== generation) return;
     byId = new Map();
+    byName = new Map();
     index = null;
     state = 'failed';
   }
@@ -94,6 +97,11 @@ export function getFood(id: string): DatasetFood | undefined {
   return byId.get(id);
 }
 
+/** A food by its exact dataset name. For the everyday list, whose names a test checks against the real dataset. */
+export function getFoodByName(name: string): DatasetFood | undefined {
+  return byName.get(name);
+}
+
 export function searchFoods(query: string, limit = 10): FoodHit[] {
   return index ? search(index, query, limit) : [];
 }
@@ -104,5 +112,6 @@ export function resetFoodRepository(): void {
   state = 'unloaded';
   inflight = null;
   byId = new Map();
+  byName = new Map();
   index = null;
 }

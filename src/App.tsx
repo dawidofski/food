@@ -4,21 +4,45 @@ import { backupOnOpen } from '@/state/fileBackup';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
 import FirstRun from '@/ui/screens/FirstRun';
 import Diary from '@/ui/screens/Diary';
+import Goals from '@/ui/screens/Goals';
 import TrendsTab from '@/ui/screens/TrendsTab';
 import Food from '@/ui/screens/Food';
 import Settings from '@/ui/screens/Settings';
+import { localDayKey } from '@/domain/dayBoundary';
+import { syncHevyIfDue } from '@/state/hevySync';
+import type { Outcome, Place } from '@/state/useEntryFlow';
+import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
 import LogOverlay from '@/ui/components/LogOverlay';
+import LoggedToast from '@/ui/components/LoggedToast';
 import NavIcon, { type NavIconName } from '@/ui/components/NavIcon';
 
-type Tab = 'diary' | 'trends' | 'food' | 'settings';
+type Tab = 'diary' | 'goals' | 'trends' | 'food' | 'settings';
 
 /** The four destinations, in order. Each name is the control's accessible name; the icon carries none. */
 const TABS: { id: Tab; label: string; icon: NavIconName }[] = [
   { id: 'diary', label: 'Diary', icon: 'diary' },
+  { id: 'goals', label: 'Goals', icon: 'goals' },
   { id: 'trends', label: 'Trends', icon: 'trends' },
   { id: 'food', label: 'Food', icon: 'food' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
+
+/**
+ * What a home-screen shortcut asked for: `?do=log` or `?do=scan`. Read once and taken out of the address, so a reload
+ * or the back button does not open the sheet again.
+ */
+function askedFor(): 'log' | 'scan' | null {
+  try {
+    const url = new URL(window.location.href);
+    const what = url.searchParams.get('do');
+    if (what === null) return null;
+    url.searchParams.delete('do');
+    history.replaceState(history.state, '', url);
+    return what === 'log' || what === 'scan' ? what : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('diary');
@@ -57,10 +81,35 @@ export default function App() {
   const [loggedAt, setLoggedAt] = useState(0);
   const logButton = useRef<HTMLButtonElement | null>(null);
 
-  const openLog = (text = '') => {
+  /** The day the diary is showing. The button adds to the day being looked at, and the sheet says which that is. */
+  const [diaryDay, setDiaryDay] = useState<string | null>(null);
+  const [place, setPlace] = useState<Place | undefined>(undefined);
+  const [scanFirst, setScanFirst] = useState(false);
+  /** Bumped when workouts or health figures were brought in from another app. */
+  const [broughtIn, setBroughtIn] = useState(0);
+  const [saved, setSaved] = useState<{ outcome: Outcome; n: number } | null>(null);
+
+  const openLog = (text = '', at?: Place, scan = false) => {
     setDraft(text);
+    setPlace(at ?? (tab === 'diary' && diaryDay !== null ? { dayKey: diaryDay } : undefined));
+    setScanFirst(scan);
+    setSaved(null);
     setLogOpen(true);
   };
+
+  // New workouts arrive by themselves on opening the app, when a Hevy key has been given. A failure is shown on Goals.
+  useEffect(() => {
+    if (setup === 'done') void syncHevyIfDue().then((did) => { if (did) setBroughtIn((n) => n + 1); });
+  }, [setup]);
+
+  const asked = useRef<'log' | 'scan' | null | undefined>(undefined);
+  useEffect(() => {
+    if (asked.current === undefined) asked.current = askedFor();
+    if (setup !== 'done' || asked.current === null) return;
+    const what = asked.current;
+    asked.current = null;
+    openLog('', undefined, what === 'scan');
+  }, [setup]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (setup === 'loading') return null;
   if (setup === 'needed') {
@@ -73,7 +122,9 @@ export default function App() {
 
   return (
     <>
-      {tab === 'diary' && <Diary reloadToken={loggedAt} />}
+      <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
+      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} />}
+      {tab === 'goals' && <Goals reloadToken={loggedAt + broughtIn} onBroughtIn={() => setBroughtIn((n) => n + 1)} />}
       {tab === 'trends' && <TrendsTab />}
       {tab === 'food' && <Food onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (
@@ -106,7 +157,25 @@ export default function App() {
         </button>
       )}
 
-      <LogOverlay open={logOpen} initialDraft={draft} onClose={() => { setLogOpen(false); setLoggedAt((n) => n + 1); }} returnFocusTo={logButton} />
+      {saved && !logOpen && (
+        <LoggedToast
+          key={saved.n}
+          outcome={saved.outcome}
+          todayKey={localDayKey(new Date())}
+          onUndone={() => setLoggedAt((n) => n + 1)}
+          onDone={() => setSaved(null)}
+        />
+      )}
+
+      <LogOverlay
+        open={logOpen}
+        initialDraft={draft}
+        {...(place ? { place } : {})}
+        startScanning={scanFirst}
+        onLogged={(outcome) => setSaved((was) => ({ outcome, n: (was?.n ?? 0) + 1 }))}
+        onClose={() => { setLogOpen(false); setLoggedAt((n) => n + 1); }}
+        returnFocusTo={logButton}
+      />
 
       <nav aria-label="Main" className="sticky bottom-0 z-20 flex border-t border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950">
         {TABS.map((t) => (

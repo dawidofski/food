@@ -1,10 +1,11 @@
 import {
-  LS_PREFIX, allBatches, allCustomFoods, allEntriesIncludingTombstones, allHealthDays, allSavedMeals, getProfile, lsKey, writeImportedRows,
+  LS_PREFIX, allBatches, allCustomFoods, allEntriesIncludingTombstones, allHealthDays, allSavedMeals, allWorkouts, getProfile, lsKey, writeImportedRows,
   type ImportRows,
 } from '@/data/db';
 import { API_KEY_LS } from '@/state/aiSettings';
+import { HEVY_KEY_LS } from '@/state/hevyKey';
 import { MEAL_SLOTS, type Batch, type CustomFood, type DiaryEntry } from '@/types/diary';
-import type { HealthDay } from '@/types/health';
+import type { HealthDay, Workout } from '@/types/health';
 import { MAX_ITEM_GRAMS } from '@/domain/resolveItems';
 import type { SavedMeal } from '@/domain/savedMeals';
 import type { Profile } from '@/types/profile';
@@ -40,14 +41,16 @@ type ExportFile = {
   healthDays: HealthDay[];
   /** Absent in a backup written before saved meals existed, which reads as none. The version is NOT bumped for it. */
   savedMeals: SavedMeal[];
+  /** Absent in a backup written before workouts existed, which reads as none. The version is NOT bumped for it. */
+  workouts: Workout[];
   profile: Profile | null;
-  /** localStorage `fd.*` keys other than the profile and the API key. */
+  /** localStorage `fd.*` keys other than the profile and the DeepSeek and Hevy keys. */
   settings: Record<string, string>;
 };
 
 const PROFILE_LS = lsKey('profile');
 /** Never exported, never imported. */
-const EXCLUDED_LS = new Set([PROFILE_LS, API_KEY_LS]);
+const EXCLUDED_LS = new Set([PROFILE_LS, API_KEY_LS, HEVY_KEY_LS]);
 
 function readSettings(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -71,6 +74,7 @@ export async function exportAll(): Promise<Blob> {
     batches: await allBatches(),
     healthDays: await allHealthDays(),
     savedMeals: await allSavedMeals(),
+    workouts: await allWorkouts(),
     profile: await getProfile(),
     settings: readSettings(),
   };
@@ -162,6 +166,7 @@ function entry(v: unknown, i: number): DiaryEntry {
   // refusing, while a value can still reach the store without passing here (a hand-edited database, a row from a later
   // build), and an entry in no rendered group is invisible, which reads as lost food.
   if (o.meal !== undefined) oneOf(o.meal, [...MEAL_SLOTS], `${w} meal`);
+  if (o.timeUnknown !== undefined && o.timeUnknown !== true) fail(`${w} timeUnknown`, 'must be true or left out');
   // Absent means no correction. A present value must be a list of strings; anything else is a damaged file.
   // An UNKNOWN string key is accepted: a backup from a newer version may name a figure this build lacks. Such a key
   // cannot produce a wrong figure, only an unnamed one, and the badge and the entry screen both skip it. Refusing the
@@ -231,7 +236,7 @@ function batch(v: unknown, i: number): Batch {
   return v as Batch;
 }
 
-const HEALTH_FIGURES = ['sleepScore', 'steps', 'energyBurnedKcal'] as const;
+const HEALTH_FIGURES = ['sleepScore', 'sleepMinutes', 'steps', 'energyBurnedKcal'] as const;
 
 /** Returns null for a day that holds no figure at all: it carries no information, so it is passed over, not rejected. */
 function healthDay(v: unknown, i: number): HealthDay | null {
@@ -253,11 +258,34 @@ function healthDay(v: unknown, i: number): HealthDay | null {
     const n = num(x, `${w} ${k}`);
     if (n < 0) fail(`${w} ${k}`, 'must not be negative');
     if (k === 'sleepScore' && n > 100) fail(`${w} ${k}`, 'must be between 0 and 100');
+    if (k === 'sleepMinutes' && n > 1440) fail(`${w} ${k}`, 'must be a day or less');
     row[k] = n;
   }
   // Dropping a FIGURE loses information and is refused above (null, a typo, a bad value all throw). Dropping a record
   // that holds none loses nothing, and putHealthDay already treats it the same way (it deletes rather than store it).
   return HEALTH_FIGURES.every((k) => row[k] === undefined) ? null : row;
+}
+
+const SET_TYPES = ['normal', 'warmup', 'dropset', 'failure'];
+const SET_NUMBERS = ['weightKg', 'reps', 'distanceM', 'durationS'] as const;
+
+function workout(v: unknown, i: number): Workout {
+  const w = `workout ${i + 1}`;
+  const o = obj(v, w);
+  idOf(o.id, w);
+  str(o.title, `${w} title`);
+  time(o.startAt, `${w} start`);
+  if (o.endAt !== undefined) time(o.endAt, `${w} end`);
+  arr(o.exercises, `${w} exercises`).forEach((x, j) => {
+    const e = obj(x, `${w} exercise ${j + 1}`);
+    str(e.title, `${w} exercise ${j + 1} title`);
+    arr(e.sets, `${w} exercise ${j + 1} sets`).forEach((y) => {
+      const s = obj(y, `${w} set`);
+      oneOf(s.type, SET_TYPES, `${w} set type`);
+      for (const k of SET_NUMBERS) if (s[k] !== undefined) num(s[k], `${w} set ${k}`);
+    });
+  });
+  return v as Workout;
 }
 
 const GOAL_KINDS = ['lose', 'hold', 'gain'];
@@ -335,6 +363,8 @@ export function parseExport(text: string): Parsed {
   // Absent in an older backup, which reads as none. A saved meal is a name and a list of refs; its figures
   // were never stored, so there is nothing here that could restore a wrong number.
   const savedMeals = o.savedMeals === undefined ? [] : arr(o.savedMeals, 'saved meals').map(savedMeal);
+  const workouts = o.workouts === undefined ? [] : arr(o.workouts, 'workouts').map(workout);
+  unique(workouts, 'workouts');
   const prof = o.profile === null || o.profile === undefined ? null : profile(o.profile);
   const settings: Record<string, string> = {};
   for (const [k, v] of Object.entries(obj(o.settings ?? {}, 'settings'))) {
@@ -342,7 +372,7 @@ export function parseExport(text: string): Parsed {
     if (EXCLUDED_LS.has(k)) fail(`setting "${k}"`, 'is not something a backup may carry');
     settings[k] = str(v, `setting "${k}"`);
   }
-  return { rows: { entries, customFoods, batches, healthDays, savedMeals }, profile: prof, settings };
+  return { rows: { entries, customFoods, batches, healthDays, savedMeals, workouts }, profile: prof, settings };
 }
 
 // ---- import ----
@@ -363,7 +393,7 @@ function lsRestore(snap: Map<string, string>): void {
 /**
  * Validates the whole file, then writes. `merge` adds what is missing and keeps every local row, the
  * local profile and local settings; `replace` makes the store match the file. Counts cover entries,
- * custom foods, batches, health days and saved meals together. Throws, having changed nothing, if the file is not valid or a
+ * custom foods, batches, health days, saved meals and workouts together. Throws, having changed nothing, if the file is not valid or a
  * store refuses the write.
  */
 export async function importAll(file: File, mode: 'merge' | 'replace'): Promise<{ added: number; skipped: number }> {

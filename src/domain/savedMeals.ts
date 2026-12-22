@@ -1,3 +1,4 @@
+import { everydayName } from '@/data/everydayFoods';
 import type { FoodLookup } from '@/domain/foodLookup';
 import { mergeClassification, sumNutrients } from '@/domain/nutrients';
 import { resolveKnownFood } from '@/domain/resolveItems';
@@ -118,6 +119,16 @@ export function replaySavedMeal(meal: SavedMeal, lookup: FoodLookup): MealReplay
  * reading "my usual rice" would send the words "my usual rice" back through the search and could log one
  * unrelated portion of rice instead of the meal.
  */
+/** The same, in the short everyday name where a food has one ("30 g bread"), which reads back as the same food. */
+export function entryText(refs: FoodRef[], lookup: FoodLookup): string {
+  return refs
+    .map((r) => {
+      const name = lookup.get(r.source, r.foodId)?.name ?? 'food';
+      return `${Math.round(r.grams * 10) / 10} g ${(r.source === 'dataset' ? everydayName(name) : undefined) ?? name}`;
+    })
+    .join(', ');
+}
+
 export function mealEntryText(refs: FoodRef[], lookup: FoodLookup): string {
   return refs
     .map((r) => {

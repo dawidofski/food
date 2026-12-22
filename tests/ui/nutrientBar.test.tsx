@@ -64,10 +64,22 @@ describe('NutrientBar says which way the figure points', () => {
     expect(screen.getByRole('progressbar').getAttribute('aria-label')).toMatch(/goal/i);
   });
 
-  test('passing a ceiling adds no alarm colour', () => {
+  test('passing a limit is written out as well as coloured', () => {
     render(<NutrientBar nutrient="sodiumMg" value={3000} {...base} target={2000} />);
-    const html = screen.getByTestId('bar-sodiumMg').innerHTML;
-    expect(html).not.toMatch(/red|rose|orange|amber|yellow/);
+    expect(screen.getByTestId('over-sodiumMg')).toHaveTextContent('Over the limit');
+    expect(screen.getByTestId('bar-sodiumMg').innerHTML).toMatch(/bg-amber/);
+  });
+
+  test('only a limit can be over: energy and protein past their mark are not called that', () => {
+    render(<><NutrientBar nutrient="energyKcal" value={3000} {...base} target={2000} /><NutrientBar nutrient="proteinG" value={150} {...base} target={100} /></>);
+    expect(screen.queryByText('Over the limit')).toBeNull();
+    expect(screen.getByTestId('bar-energyKcal').innerHTML).not.toMatch(/amber|emerald/);
+    expect(screen.getByTestId('bar-proteinG').innerHTML).toMatch(/emerald/);
+  });
+
+  test('exactly at a limit is not over it', () => {
+    render(<NutrientBar nutrient="sodiumMg" value={2000} {...base} target={2000} />);
+    expect(screen.queryByText('Over the limit')).toBeNull();
   });
 
   test('an unknown nutrient shows no bar and no zero', () => {

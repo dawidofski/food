@@ -171,9 +171,9 @@ describe('daily health form', () => {
     expect(burn().getAttribute('aria-describedby')).toContain(note.id);
   });
 
-  test('the section says once that every figure is the person\'s own', async () => {
+  test('the section says once where its figures come from', async () => {
     await open();
-    expect(screen.getAllByText(/you entered these figures yourself/i)).toHaveLength(1);
+    expect(screen.getAllByText(/these are your own readings, typed in here or brought in from samsung health/i)).toHaveLength(1);
   });
 });
 

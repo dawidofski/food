@@ -11,3 +11,9 @@ export function fmtDay(iso: string): string {
   if (!Number.isFinite(t)) return 'an unknown date';
   return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+/** Minutes as "7 h 5 min". */
+export function hoursText(minutes: number): string {
+  const m = Math.round(minutes);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}

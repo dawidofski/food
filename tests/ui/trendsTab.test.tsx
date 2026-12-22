@@ -206,11 +206,11 @@ describe('the trends tab and navigation', () => {
   });
 
   test('the main nav reaches these views through the Trends tab', async () => {
-    // Repointed from six text tabs to four icons: the claim worth keeping is that the nav reaches these views.
+    // Repointed from six text tabs to icons: the claim worth keeping is that the nav reaches these views.
     skipSetup();
     render(<App />);
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(4);
+    expect(within(nav).getAllByRole('button')).toHaveLength(5);
     fireEvent.click(within(nav).getByRole('button', { name: 'Trends' }));
     expect(await screen.findByRole('button', { name: /^this week$/i })).toBeInTheDocument();
   });

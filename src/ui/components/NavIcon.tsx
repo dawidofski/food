@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-export type NavIconName = 'diary' | 'trends' | 'food' | 'settings' | 'log';
+export type NavIconName = 'diary' | 'goals' | 'trends' | 'food' | 'settings' | 'log';
 
 /**
  * The navigation icons, drawn inline so the app takes no icon dependency.
@@ -15,6 +15,14 @@ const PATHS: Record<NavIconName, ReactElement> = {
     <>
       <path d="M3 5.5A1.5 1.5 0 0 1 4.5 4H9a3 3 0 0 1 3 3v12a2.5 2.5 0 0 0-2.5-2.5H3z" />
       <path d="M21 5.5A1.5 1.5 0 0 0 19.5 4H15a3 3 0 0 0-3 3v12a2.5 2.5 0 0 1 2.5-2.5H21z" />
+    </>
+  ),
+  // A target.
+  goals: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.2" />
     </>
   ),
   // A line rising over time.

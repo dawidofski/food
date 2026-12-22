@@ -58,6 +58,11 @@ export type DiaryEntry = {
    * slot, and it is never filled in from `at`, because guessing would rewrite history they did not write.
    */
   meal?: MealSlot;
+  /**
+   * True when `at` holds the right day but a made-up time: the entry was added afterwards, to an earlier day. A screen
+   * shows no clock time for it. Absent means `at` is when it was logged.
+   */
+  timeUnknown?: true;
   /** Exactly what the user typed, kept verbatim so a mis-parse stays traceable. */
   rawText: string;
   resolution: 'local' | 'ai' | 'manual' | 'batch';

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   getDetector as realGetDetector,
+  hasTorch,
   openCamera as realOpenCamera,
+  otherCameras,
+  readPhoto as realReadPhoto,
   scannerAvailability as realAvailability,
+  setTorch,
   stopCamera as realStopCamera,
   type BarcodeDetectorLike,
   type CameraResult,
@@ -25,9 +29,9 @@ import { fmtDay } from '@/ui/format';
  * — its name, its brand, the figures Open Food Facts had, how much they are eating, and a plain list of what the
  * app could not find out — and only a deliberate press sends it on to the ordinary warning gate and confirmation.
  *
- * Where a barcode cannot be read by camera (no `BarcodeDetector`, no camera, a refused camera, an insecure page)
- * the digits printed under the bars are typed instead, which works everywhere. The reason is always stated; there
- * is never a button that does nothing.
+ * The camera starts by itself: opening this panel is already the person asking for it. When the live picture does
+ * not work there are two other ways in — a photo taken with the phone's own camera app, and the digits printed under
+ * the bars. A reader that fails SAYS so: this screen once swallowed every failure and just looked blind.
  *
  * The camera is stopped on success, on cancel and on unmount. All three. A camera left running on a phone is a
  * real bug, not a tidiness point.
@@ -35,17 +39,20 @@ import { fmtDay } from '@/ui/format';
 export type ScanDeps = {
   find: (barcode: string, opts?: { refetch?: boolean }) => Promise<FindResult>;
   availability: () => ScannerAvailability;
-  openCamera: () => Promise<CameraResult>;
+  openCamera: (deviceId?: string) => Promise<CameraResult>;
   getDetector: () => BarcodeDetectorLike | undefined;
   stopCamera: (stream: MediaStream | null | undefined) => void;
+  /** The barcode in a photo, or undefined when there is none in it. */
+  readPhoto?: (photo: Blob) => Promise<string | undefined>;
 };
 
 export const defaultScanDeps: ScanDeps = {
   find: (barcode, opts) => findScannedProduct(barcode, opts),
   availability: realAvailability,
-  openCamera: realOpenCamera,
+  openCamera: (deviceId) => realOpenCamera(deviceId),
   getDetector: realGetDetector,
   stopCamera: realStopCamera,
+  readPhoto: realReadPhoto,
 };
 
 /** The nutrients this app reads from Open Food Facts, in the order the review lists them. */
@@ -63,6 +70,10 @@ function fmtFigure(n: number): string {
 
 /** How often the video frame is looked at while the camera is on. 4 times a second is plenty and is cheap. */
 const DETECT_INTERVAL_MS = 250;
+/** When nothing has been read for this long, say what usually helps. */
+const HINT_AFTER_MS = 7000;
+/** This many failures in a row is a broken reader, not a blurred picture. */
+const FAILURES_BEFORE_SAYING = 4;
 
 const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
 const primary = 'min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-base text-white dark:text-slate-900';
@@ -92,6 +103,12 @@ export default function ScanBarcode({
   const [grams, setGrams] = useState('100');
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [torch, setTorchState] = useState<'none' | 'off' | 'on'>('none');
+  const [cameras, setCameras] = useState<string[]>([]);
+  const cameraIndex = useRef(0);
+  /** Bumped by every start and stop, so a camera that opens after it was no longer wanted is switched off again. */
+  const cameraRun = useRef(0);
 
   const availability = useRef<ScannerAvailability>(deps.availability());
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -100,6 +117,9 @@ export default function ScanBarcode({
   const seq = useRef(0);
 
   const stopEverything = useCallback(() => {
+    cameraRun.current += 1;
+    setStarting(false);
+    setTorchState('none');
     if (timerRef.current !== null) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -154,7 +174,9 @@ export default function ScanBarcode({
     [lookUp, stopEverything],
   );
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (deviceId?: string) => {
+    stopEverything();
+    const run = cameraRun.current;
     setCameraNote(null);
     const detector = deps.getDetector();
     if (!detector) {
@@ -162,34 +184,98 @@ export default function ScanBarcode({
       setCameraNote(a.kind === 'available' ? 'This browser has no barcode reader.' : a.reason);
       return;
     }
-    const cam = await deps.openCamera();
+    setStarting(true);
+    const cam = await deps.openCamera(deviceId);
+    if (run !== cameraRun.current) {
+      // Closed, or started again, while the phone was still opening the camera: this one must not stay on.
+      if (cam.ok) deps.stopCamera(cam.stream);
+      return;
+    }
+    setStarting(false);
     if (!cam.ok) {
       setCameraNote(cam.reason);
       return;
     }
     streamRef.current = cam.stream;
     setCameraOn(true);
+    if (typeof cam.stream.getVideoTracks === 'function' && hasTorch(cam.stream)) setTorchState('off');
+    void otherCameras().then((ids) => { if (run === cameraRun.current) setCameras(ids); });
     const video = videoRef.current;
     if (video) {
       video.srcObject = cam.stream;
-      try {
-        await video.play();
-      } catch {
-        /* autoplay refused; the frames are still read below */
-      }
+      // Not waited for: some phones never settle this, and the pictures arrive all the same.
+      try { void video.play()?.catch?.(() => undefined); } catch { /* the pictures are still read below */ }
     }
+
+    const startedAt = Date.now();
+    let busy = false;
+    let failures = 0;
     timerRef.current = setInterval(() => {
       const el = videoRef.current;
-      if (!el) return;
-      void detector
+      if (!el || busy) return;
+      const waited = Date.now() - startedAt;
+      if (waited > HINT_AFTER_MS && failures < FAILURES_BEFORE_SAYING) {
+        setCameraNote(
+          el.videoWidth === 0
+            ? 'The camera is on but is sending no picture. Take a photo of the barcode instead, or type the digits.'
+            : 'Nothing read yet. Hold it about a hand’s length away, flat and in good light, or take a photo of it instead.',
+        );
+      }
+      busy = true;
+      detector
         .detect(el)
         .then((hits) => {
+          failures = 0;
           const first = hits[0]?.rawValue;
-          if (first !== undefined) onDetected(first);
+          if (run === cameraRun.current && first !== undefined) onDetected(first);
         })
-        .catch(() => undefined);
+        .catch((e: unknown) => {
+          failures += 1;
+          if (run !== cameraRun.current || failures < FAILURES_BEFORE_SAYING) return;
+          const why = e instanceof Error && e.message ? ` (${e.message})` : '';
+          setCameraNote(`The barcode reader is not working on this phone${why}. Type the digits under the bars instead.`);
+        })
+        .finally(() => { busy = false; });
     }, DETECT_INTERVAL_MS);
-  }, [deps, onDetected]);
+  }, [deps, onDetected, stopEverything]);
+
+  // Opening this panel is the request to scan, so the camera does not wait for a second press.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current || availability.current.kind !== 'available') return;
+    autoStarted.current = true;
+    void startCamera();
+  }, [startCamera]);
+
+  const nextCamera = () => {
+    cameraIndex.current = (cameraIndex.current + 1) % Math.max(1, cameras.length);
+    void startCamera(cameras[cameraIndex.current]);
+  };
+
+  const toggleTorch = async () => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const on = torch !== 'on';
+    if (await setTorch(stream, on)) setTorchState(on ? 'on' : 'off');
+    else setCameraNote('The phone would not switch the light.');
+  };
+
+  const onPhoto = async (file: File | undefined) => {
+    if (!file || !deps.readPhoto) return;
+    stopEverything();
+    setCameraNote('Reading the photo…');
+    try {
+      const code = await deps.readPhoto(file);
+      if (code !== undefined && barcodeProblem(normaliseBarcode(code)) === null) {
+        setCameraNote(null);
+        onDetected(code);
+      } else {
+        setCameraNote('No barcode could be read in that photo. Try again closer and in good light, or type the digits.');
+      }
+    } catch {
+      setCameraNote('The photo could not be read on this phone. Type the digits under the bars instead.');
+    }
+  };
 
   const submitTyped = (e: FormEvent) => {
     e.preventDefault();
@@ -236,8 +322,8 @@ export default function ScanBarcode({
           {canScan ? (
             <div className="space-y-2">
               {!cameraOn && (
-                <button type="button" onClick={() => void startCamera()} className={primary}>
-                  Start the camera
+                <button type="button" disabled={starting} onClick={() => void startCamera()} className={`${primary} disabled:opacity-50`}>
+                  {starting ? 'Starting the camera…' : cameraNote === null ? 'Start the camera' : 'Try the camera again'}
                 </button>
               )}
               <video
@@ -250,7 +336,17 @@ export default function ScanBarcode({
               {cameraOn && (
                 <>
                   <p className="text-sm text-slate-700 dark:text-slate-300">Hold the barcode in the picture. Nothing is saved until you have read what was found.</p>
-                  <button type="button" onClick={stopEverything} className={btn}>Stop the camera</button>
+                  <div className="flex flex-wrap gap-2">
+                    {torch !== 'none' && (
+                      <button type="button" aria-pressed={torch === 'on'} onClick={() => void toggleTorch()} className={btn}>
+                        {torch === 'on' ? 'Light off' : 'Light on'}
+                      </button>
+                    )}
+                    {cameras.length > 1 && (
+                      <button type="button" onClick={nextCamera} className={btn}>Try another camera</button>
+                    )}
+                    <button type="button" onClick={stopEverything} className={btn}>Stop the camera</button>
+                  </div>
                 </>
               )}
             </div>
@@ -260,6 +356,19 @@ export default function ScanBarcode({
             </p>
           )}
           {cameraNote !== null && <p role="status" className="text-sm text-slate-900 dark:text-slate-100">{cameraNote}</p>}
+
+          {deps.readPhoto && (
+            <label className={`${btn} flex cursor-pointer items-center justify-center`}>
+              Take a photo of it instead
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => { void onPhoto(e.target.files?.[0]); e.target.value = ''; }}
+              />
+            </label>
+          )}
 
           <form onSubmit={submitTyped} className="space-y-2">
             <label htmlFor="barcode-digits" className="block text-sm font-medium">

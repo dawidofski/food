@@ -15,6 +15,17 @@ export const MEAL_DEFAULT_FROM: Record<MealSlot, string> = {
   snack: '23:30',
 };
 
+/**
+ * The time given to an entry added afterwards to an earlier day, so it lands on that day and in the day's order. This
+ * app's own choice, like the table above. The entry is marked `timeUnknown` and no screen shows this as a time eaten.
+ */
+const BACKDATED_AT: Record<MealSlot, string> = { breakfast: '08:30', lunch: '14:00', snack: '17:30', dinner: '20:30' };
+
+/** The moment a backdated entry is stored at. `dayKey` is a local YYYY-MM-DD. */
+export function backdatedTime(dayKey: string, meal: MealSlot): Date {
+  return new Date(`${dayKey}T${BACKDATED_AT[meal]}:00`);
+}
+
 const minutesOf = (hhmm: string): number => {
   const [h, m] = hhmm.split(':').map(Number) as [number, number];
   return h * 60 + m;

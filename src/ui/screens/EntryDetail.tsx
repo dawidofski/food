@@ -4,7 +4,7 @@ import { isKnownValue } from '@/domain/nutrients';
 import type { Correction } from '@/domain/corrections';
 import { deleteEntry } from '@/data/db';
 import { offProductMeta } from '@/data/offCache';
-import { useEntryFlow, type FlowDeps } from '@/state/useEntryFlow';
+import { revisionOf, useEntryFlow, type FlowDeps } from '@/state/useEntryFlow';
 import type { DiaryEntry, Level } from '@/types/diary';
 import type { NutrientKey } from '@/types/nutrients';
 import CoverageNote, { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
@@ -21,10 +21,11 @@ const LEVEL_WORD: Record<Level, string> = { INFO: 'info', MODERATE: 'moderate', 
 const SHOWN: NutrientKey[] = ['energyKcal', 'proteinG', 'fibreG', 'sodiumMg', 'satFatG', 'addedSugarsG'];
 const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
 
-const whenText = (at: string): string => {
+/** The day and time of an entry, or the day alone when its time was never known. */
+const whenText = ({ at, timeUnknown }: DiaryEntry): string => {
   const d = new Date(at);
   return Number.isFinite(d.getTime())
-    ? d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    ? d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', ...(timeUnknown ? {} : { hour: '2-digit', minute: '2-digit' }) })
     : '';
 };
 
@@ -67,9 +68,32 @@ export default function EntryDetail({
   onChanged: (nextId?: string) => void;
 }) {
   const flow = useEntryFlow(deps);
-  const [mode, setMode] = useState<'view' | 'edit' | 'figures' | 'confirmDelete'>('view');
+  const [mode, setMode] = useState<'view' | 'edit' | 'amounts' | 'figures' | 'confirmDelete'>('view');
   const [text, setText] = useState(entry.rawText);
   const [failed, setFailed] = useState<string | null>(null);
+  /** Corrected figures belong to the weights they were typed for, and a batch portion or a missing food has no weight to change. */
+  const canChangeAmounts =
+    entry.items.length > 0 && !(entry.correctedKeys && entry.correctedKeys.length > 0) &&
+    entry.items.every((i) => i.source !== 'batch' && deps.lookup.get(i.source, i.foodId) !== undefined);
+  const initialAmounts = (): string[] => entry.items.map((i) => String(Math.round(i.grams * 10) / 10));
+  const [amounts, setAmounts] = useState(initialAmounts);
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const onSaveAmounts = (e: FormEvent) => {
+    e.preventDefault();
+    const was = initialAmounts();
+    // An untouched box keeps the exact weight, which may have more decimals than the box shows.
+    const grams = entry.items.map((it, i) => (amounts[i] === was[i] ? it.grams : Number((amounts[i] ?? '').trim().replace(',', '.') || NaN)));
+    if (grams.some((g) => !Number.isFinite(g) || g <= 0 || g > 5000)) {
+      setAmountError('Every amount needs a number of grams, more than 0 and at most 5000. Nothing has been changed.');
+      return;
+    }
+    setAmountError(null);
+    if (grams.every((g, i) => g === entry.items[i]!.grams)) { setMode('view'); return; }
+    void flow.changeAmounts(entry, grams).then(
+      (missing) => { if (missing.length > 0) setAmountError('One of these foods is not among your foods any more, so the amounts cannot be changed.'); },
+      () => setAmountError('That could not be saved. Nothing has been changed.'),
+    );
+  };
   const initialFigures = (): Partial<Record<NutrientKey, string>> => Object.fromEntries(SHOWN.map((k) => [k, fieldText(entry, k)]));
   const [figures, setFigures] = useState(initialFigures);
   const [figureError, setFigureError] = useState<string | null>(null);
@@ -93,7 +117,7 @@ export default function EntryDetail({
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
-    void flow.submit(text, { revises: { id: entry.id, at: entry.at, meal: entry.meal } });
+    void flow.submit(text, { revises: revisionOf(entry) });
   };
 
   const onSaveFigures = (e: FormEvent<HTMLFormElement>) => {
@@ -128,7 +152,7 @@ export default function EntryDetail({
       <button type="button" onClick={onClose} className="min-h-11 text-sm underline">Back to the diary</button>
       <div>
         <h2 className="text-xl font-semibold">{entry.rawText}</h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">{whenText(entry.at)}</p>
+        <p className="text-sm text-slate-600 dark:text-slate-400">{whenText(entry)}</p>
       </div>
 
       <MealPicker
@@ -204,10 +228,38 @@ export default function EntryDetail({
 
       {mode === 'view' && (
         <div className="flex flex-wrap gap-2">
+          {canChangeAmounts && <button type="button" className={`${btn} flex-1`} onClick={() => { setAmounts(initialAmounts()); setMode('amounts'); }}>Change amounts</button>}
           <button type="button" className={`${btn} flex-1`} onClick={() => setMode('edit')}>Edit</button>
           <button type="button" className={`${btn} flex-1`} onClick={() => setMode('figures')}>Correct the figures</button>
           <button type="button" className={`${btn} flex-1`} onClick={() => setMode('confirmDelete')}>Delete</button>
         </div>
+      )}
+
+      {mode === 'amounts' && (
+        <form onSubmit={onSaveAmounts} className="space-y-3">
+          {entry.items.map((i, n) => (
+            <div key={`${i.foodId}-${n}`}>
+              <label htmlFor={`amount-${n}`} className="block text-sm font-medium">{`${deps.lookup.get(i.source, i.foodId)?.name ?? i.foodId} (g)`}</label>
+              <input
+                id={`amount-${n}`}
+                type="text"
+                inputMode="decimal"
+                value={amounts[n] ?? ''}
+                onChange={(e) => setAmounts((a) => a.map((x, k) => (k === n ? e.target.value : x)))}
+                className={fieldClass}
+              />
+            </div>
+          ))}
+          <p className="text-sm text-slate-700 dark:text-slate-300">
+            The changed entry is checked again before it replaces this one. The original is kept in your history.
+          </p>
+          {amountError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{amountError}</p>}
+          {flow.error && !gateOpen && <p role="alert" className="text-sm">{flow.error}</p>}
+          <div className="flex gap-2">
+            <button type="submit" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save amounts</button>
+            <button type="button" className={`${btn} flex-1`} onClick={() => { flow.edit(); setAmountError(null); setMode('view'); }}>Discard</button>
+          </div>
+        </form>
       )}
 
       {mode === 'figures' && (

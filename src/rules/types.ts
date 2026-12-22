@@ -69,6 +69,11 @@ export type Context = {
   now: Date;
   /** Answers to safety questions, keyed by SafetyPrompt.answerKey. Absent = unanswered. */
   answers: Record<string, boolean>;
+  /**
+   * Every claim already shown for this day, from the entries logged on it. A nutrition card about the DAY's total is
+   * not shown a second time at the same level; see `alreadySaid`. Absent means nothing has been shown.
+   */
+  shownToday?: readonly { ruleId: string; level: Level }[];
 };
 
 /** A hazard that depends on how the food was handled, which cannot be inferred from the food itself. */

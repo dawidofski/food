@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
-import { datasetState, loadFoods, resetFoodRepository } from '@/data/foodRepository';
+import { datasetState, loadFoods, resetFoodRepository, searchFoods } from '@/data/foodRepository';
+import type { FoodLookup } from '@/domain/foodLookup';
 import { datasetLookup } from '@/data/datasetLookup';
 import { parseEntry } from '@/domain/parseEntry';
 import { resolveItems } from '@/domain/resolveItems';
@@ -20,7 +21,6 @@ beforeAll(async () => {
 }, 60_000);
 
 const resolveText = (text: string) => resolveItems(parseEntry(text).items, datasetLookup);
-const gramsOf = (text: string) => resolveText(text).refs.map((r) => r.grams);
 
 test('the real dataset is loaded', () => {
   expect(datasetState()).toBe('ready');
@@ -30,8 +30,8 @@ describe('everyday entries resolve end to end with no needsHelp', () => {
   // [text, ref count, [min, max] grams per ref]. Ranges, not exact values, where the portion
   // choice may legitimately shift; tight where the design pins a portion.
   const CASES: [string, number, [number, number][]][] = [
-    ['I ate two hot dogs and a cola', 2, [[100, 130], [300, 400]]],
-    ['two hot dogs and a cola', 2, [[100, 130], [300, 400]]],
+    ['I ate two hot dogs and a cola', 2, [[200, 210], [300, 400]]],
+    ['two hot dogs and a cola', 2, [[200, 210], [300, 400]]],
     ['rice', 1, [[120, 250]]],
     ['an apple', 1, [[150, 250]]],
     ['2 slices of white bread', 1, [[40, 80]]],
@@ -52,7 +52,18 @@ describe('everyday entries resolve end to end with no needsHelp', () => {
   });
 });
 
+/**
+ * The search with no everyday list in front of it. These pins are about how a food's OWN portion rows are ranked,
+ * which is still what decides for every food the list does not name (over 5,000 of them).
+ */
+const searchOnly: FoodLookup = {
+  search: (q, limit) => searchFoods(q, limit).map((h) => ({ source: 'dataset', food: h.food, score: h.score })),
+  get: datasetLookup.get,
+};
+
 describe('pinned bare-count portions', () => {
+  const resolveText = (text: string) => resolveItems(parseEntry(text).items, searchOnly);
+  const gramsOf = (text: string) => resolveText(text).refs.map((r) => r.grams);
   test('rice is one cup, cooked (158 g)', () => expect(gramsOf('rice')).toEqual([158]));
   test('milk is one cup (244 g), not a school container', () => {
     const r = resolveText('milk');

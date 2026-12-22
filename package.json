@@ -15,7 +15,8 @@
     "fuse.js": "7.5.0",
     "idb": "8.0.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@emnapi/core": "2.0.0-beta.2",

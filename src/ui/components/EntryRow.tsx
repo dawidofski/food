@@ -16,7 +16,7 @@ export default function EntryRow({
   onSaveMeal,
 }: {
   entry: DiaryEntry;
-  onRelog: (text: string) => void;
+  onRelog: () => void;
   /** Offered only where a meal can be saved from this entry; absent, and no such control is drawn. */
   onSaveMeal?: (entry: DiaryEntry) => void;
 }) {
@@ -40,7 +40,7 @@ export default function EntryRow({
       <div className="flex shrink-0 flex-col gap-1">
         <button
           type="button"
-          onClick={() => onRelog(entry.rawText)}
+          onClick={onRelog}
           aria-label={`Log ${entry.rawText} again`}
           className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
         >

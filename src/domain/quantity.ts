@@ -23,6 +23,9 @@ const GRAM_UNITS: Record<string, number> = {
   g: 1, gram: 1, grams: 1, kg: 1000, kilogram: 1000, kilograms: 1000,
   ml: 1, millilitre: 1, millilitres: 1, milliliter: 1, milliliters: 1,
   l: 1000, litre: 1000, litres: 1000, liter: 1000, liters: 1000,
+  // Spanish, spelled out: nobody types "gramos", but it is what a voice transcript says.
+  gramo: 1, gramos: 1, kilo: 1000, kilos: 1000, kilogramo: 1000, kilogramos: 1000,
+  mililitro: 1, mililitros: 1, litro: 1000, litros: 1000,
 };
 
 // Kitchen units have NO gram weight here: a tablespoon of oil and of flour differ in mass, so the
@@ -34,7 +37,29 @@ const KITCHEN_UNITS: Record<string, string> = {
   slice: 'slice', slices: 'slice',
   piece: 'piece', pieces: 'piece',
   glass: 'glass', glasses: 'glass',
+  bowl: 'bowl', bowls: 'bowl',
+  can: 'can', cans: 'can', tin: 'can', tins: 'can',
+  bottle: 'bottle', bottles: 'bottle',
+  pint: 'pint', pints: 'pint',
+  handful: 'handful', handfuls: 'handful',
+  scoop: 'scoop', scoops: 'scoop',
+  plate: 'plate', plates: 'plate',
+  mug: 'cup', mugs: 'cup',
+  cucharada: 'tbsp', cucharadas: 'tbsp',
+  cucharadita: 'tsp', cucharaditas: 'tsp',
+  taza: 'cup', tazas: 'cup',
+  rebanada: 'slice', rebanadas: 'slice', loncha: 'slice', lonchas: 'slice',
+  trozo: 'piece', trozos: 'piece', pieza: 'piece', piezas: 'piece', porcion: 'piece', porciones: 'piece',
+  vaso: 'glass', vasos: 'glass', copa: 'glass', copas: 'glass',
+  bol: 'bowl', boles: 'bowl', cuenco: 'bowl', cuencos: 'bowl',
+  lata: 'can', latas: 'can',
+  botella: 'bottle', botellas: 'bottle',
+  pinta: 'pint', pintas: 'pint',
+  puñado: 'handful', puñados: 'handful', punado: 'handful', punados: 'handful',
+  cazo: 'scoop', cazos: 'scoop',
+  plato: 'plate', platos: 'plate',
 };
+
 
 // Numbers: decimal point or decimal comma ("1.5", "1,5"), and fractions.
 // A comma between digits is ALWAYS a decimal separator, never a thousands separator. This app treats
@@ -44,7 +69,7 @@ const KITCHEN_UNITS: Record<string, string> = {
 const NUMERIC = /^(-?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:\/\d+(?:\.\d+)?)?)/;
 const MIXED = /^(-?\d+) (\d+)\/(\d+)(?![\d.\/])/;
 const WORD_NUM = new RegExp(`^(${Object.keys(NUMBER_WORDS).join('|')})(?![a-z])`);
-const UNIT = /^\s*([a-z]+)(?![a-z])/;
+const UNIT = /^\s*(\p{L}+)(?!\p{L})/u;
 
 function parseNumeric(token: string): number | null {
   const [a, b] = token.split('/');
@@ -68,9 +93,9 @@ function finish(count: number, after: string): { quantity: Quantity; rest: strin
       return { quantity: { grams }, rest: stripOf(after.slice(u[0].length)) };
     }
     const label = KITCHEN_UNITS[word];
-    if (label !== undefined) {
-      return { quantity: { count, unitLabel: label }, rest: stripOf(after.slice(u[0].length)) };
-    }
+    const rest = label === undefined ? '' : stripOf(after.slice(u[0].length));
+    // "A pint" with nothing after it names the drink. No other container does.
+    if (label !== undefined && (rest !== '' || label !== 'pint')) return { quantity: { count, unitLabel: label }, rest };
   }
   return { quantity: { count }, rest: after.trim() };
 }
@@ -118,6 +143,11 @@ export function parseQuantity(text: string): { quantity: Quantity; rest: string 
 
     return finish(NUMBER_WORDS[word[1]!]!, after);
   }
+
+  // "Glass of milk", "copa de vino": one of them, when a food follows.
+  const unit = UNIT.exec(t);
+  const label = unit ? KITCHEN_UNITS[unit[1]!] : undefined;
+  if (unit && label !== undefined && /^\s+(?:of|de)\s+\S/.test(t.slice(unit[0].length))) return finish(1, ` ${t}`);
 
   const article = /^an?(?= )/.exec(t);
   if (article) {

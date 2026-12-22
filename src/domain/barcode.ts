@@ -1,8 +1,8 @@
 /**
  * Barcodes, as digits. Nothing here touches the network or the camera.
  *
- * The digits printed under a barcode are the fallback for every device that cannot scan — iOS Safari, Firefox, a
- * refused camera, a page that is not on a secure origin — so they have to be checked before a lookup, or a typo
+ * The digits printed under a barcode are the fallback wherever the camera cannot be used — a refused camera, a page
+ * that is not on a secure origin, a damaged barcode — so they have to be checked before a lookup, or a typo
  * becomes "that product is not in Open Food Facts" and sends the person off to type the nutrition by hand.
  */
 

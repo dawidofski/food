@@ -1,10 +1,13 @@
 import { useState, type SyntheticEvent } from 'react';
 import { lsKey } from '@/data/db';
 import { energySourceSentence } from '@/domain/energySource';
+import { isKnownValue } from '@/domain/nutrients';
+import { directionOf } from '@/domain/targetDirection';
 import type { DayTotals } from '@/domain/totals';
+import { NUTRIENT_LABEL } from './CoverageNote';
 import type { NutrientKey } from '@/types/nutrients';
 import type { Profile, Targets } from '@/types/profile';
-import NutrientBar from './NutrientBar';
+import NutrientBar, { fmtAmount } from './NutrientBar';
 
 /** A second tick is drawn only when it sits clearly apart from the main one: at least 5% of the main figure below it. A typed override can land a gram away. */
 const clearOf = (second: number, main: number): boolean => main - second >= main * 0.05;
@@ -63,6 +66,82 @@ export function ownTargetsNote(basis: Targets['basis'], isGeneric: boolean): str
 export const PROVENANCE_SUMMARY = 'Where these figures come from';
 
 const OPEN_KEY = 'dayFigures.open';
+const BARS_KEY = 'dayFigures.bars';
+
+/** A fold that remembers whether it was left open. Storage may be blocked; the fold then works for this visit only. */
+function useFold(key: string): [boolean, (e: SyntheticEvent) => void] {
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(lsKey(key)) === '1';
+    } catch {
+      return false;
+    }
+  });
+  // The summary drives it rather than the element's own `toggle` event: `toggle` is not dispatched everywhere a
+  // <details> can be opened, and a preference that silently fails to save is worse than none. `preventDefault`
+  // stops the native toggle so `open` has exactly one source of truth.
+  const toggle = (e: SyntheticEvent) => {
+    e.preventDefault();
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(lsKey(key), next ? '1' : '0');
+    } catch {
+      // Storage is unavailable; the disclosure still works for this visit.
+    }
+  };
+  return [open, toggle];
+}
+
+/** The two figures that answer "what can I still eat today", in large type. */
+function Headline({ totals, targets }: { totals: DayTotals; targets: Targets }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Big k="energyKcal" totals={totals} target={targets.energyKcal} />
+      <Big k="proteinG" totals={totals} target={targets.proteinG} />
+    </div>
+  );
+}
+
+/**
+ * One headline figure. "Left" is only said when the day's total is complete: with a food whose figure is unknown, what
+ * is left is less than the sum says, by an amount nobody knows, so what has been counted is shown instead.
+ */
+function Big({ k, totals, target }: { k: 'energyKcal' | 'proteinG'; totals: DayTotals; target: number }) {
+  const { unit } = NUTRIENT_LABEL[k];
+  const energy = k === 'energyKcal';
+  const v = totals.entryCount === 0 ? 0 : totals.nutrients[k];
+  const known = isKnownValue(v) && (totals.entryCount === 0 || totals.coverage[k] !== 'unknown');
+  const complete = totals.entryCount === 0 || (known && totals.coverage[k] === 'known' && totals.energyCoveredShare[k] >= 0.999);
+  const left = target - (known ? v : 0);
+  const main = !known ? 'Not known' : !complete ? `${fmtAmount(v)}+` : left >= 0 ? fmtAmount(left) : energy ? fmtAmount(-left) : fmtAmount(v);
+  const word = !known
+    ? energy ? 'kcal eaten' : 'protein'
+    : !complete
+      ? energy ? 'kcal counted, more not known' : `${unit} protein counted, more not known`
+      : left >= 0
+        ? energy ? 'kcal left' : `${unit} protein to go`
+        : energy ? 'kcal over' : `${unit} protein, target reached`;
+  const pct = known && target > 0 ? Math.min(100, (v / target) * 100) : 0;
+  return (
+    <div data-testid={`headline-${k}`} className="rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+      <p className="text-3xl font-bold tabular-nums">{main}</p>
+      <p className="text-sm">{word}</p>
+      <div aria-hidden="true" className="mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className={`h-2 rounded-full ${!energy && known && v >= target ? 'bg-emerald-700 dark:bg-emerald-500' : 'bg-sky-700 dark:bg-sky-500'}`} style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{`${known ? fmtAmount(v) : '?'} of ${fmtAmount(target)} ${unit}`}</p>
+    </div>
+  );
+}
+
+/** The limits already passed, by name, so folding the bars away never hides one. */
+function overLimits(totals: DayTotals, targets: Targets): string[] {
+  return TODAY_BARS.filter(({ key, target }) => {
+    const v = totals.nutrients[key];
+    return directionOf(key) === 'ceiling' && isKnownValue(v) && totals.coverage[key] !== 'unknown' && v > target(targets);
+  }).map(({ key }) => NUTRIENT_LABEL[key].name.toLowerCase());
+}
 
 /**
  * A day's figures against their targets, with every sentence saying where those targets came from behind one
@@ -81,6 +160,7 @@ export default function DayFigures({
   activityLevel,
   reportedDays,
   emptyText,
+  headline = false,
 }: {
   totals: DayTotals;
   targets: Targets;
@@ -89,50 +169,47 @@ export default function DayFigures({
   reportedDays?: number;
   /** Shown in place of the bars when nothing is logged. */
   emptyText: string;
+  /** Puts what is left of the energy and protein first, in large type, and folds the bars away under it. */
+  headline?: boolean;
 }) {
-  // Per-viewer convenience only. It can throw in a private window or with site data blocked, and it must never
-  // decide whether the sentences exist — only whether they start open.
-  const [open, setOpen] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(lsKey(OPEN_KEY)) === '1';
-    } catch {
-      return false;
-    }
+  // Per-viewer convenience only: these never decide whether the sentences or the bars exist, only whether they start open.
+  const [open, toggle] = useFold(OPEN_KEY);
+  const [barsOpen, toggleBars] = useFold(BARS_KEY);
+  const over = overLimits(totals, targets);
+  const bars = TODAY_BARS.map(({ key, target, second }) => {
+    const secondMark = second?.(targets);
+    return (
+      <NutrientBar
+        key={key}
+        nutrient={key}
+        value={totals.nutrients[key]}
+        coverage={totals.coverage[key]}
+        energyCoveredShare={totals.energyCoveredShare[key]}
+        target={target(targets)}
+        {...(secondMark ? { secondMark } : {})}
+      />
+    );
   });
-
-  // The summary drives it rather than the element's own `toggle` event: `toggle` is not dispatched everywhere a
-  // <details> can be opened, and a preference that silently fails to save is worse than none. `preventDefault`
-  // stops the native toggle so `open` has exactly one source of truth.
-  const toggle = (e: SyntheticEvent) => {
-    e.preventDefault();
-    const next = !open;
-    setOpen(next);
-    try {
-      localStorage.setItem(lsKey(OPEN_KEY), next ? '1' : '0');
-    } catch {
-      // Storage is unavailable; the disclosure still works for this visit.
-    }
-  };
 
   return (
     <div className="space-y-3">
+      {headline && <Headline totals={totals} targets={targets} />}
       {totals.entryCount === 0 ? (
         <p className="text-base">{emptyText}</p>
+      ) : !headline ? (
+        bars
       ) : (
-        TODAY_BARS.map(({ key, target, second }) => {
-          const secondMark = second?.(targets);
-          return (
-            <NutrientBar
-              key={key}
-              nutrient={key}
-              value={totals.nutrients[key]}
-              coverage={totals.coverage[key]}
-              energyCoveredShare={totals.energyCoveredShare[key]}
-              target={target(targets)}
-              {...(secondMark ? { secondMark } : {})}
-            />
-          );
-        })
+        <>
+          {over.length > 0 && (
+            <p data-testid="over-limits" className="rounded-lg border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
+              {`Over the day’s limit: ${over.join(', ')}.`}
+            </p>
+          )}
+          <details data-testid="all-bars" open={barsOpen}>
+            <summary onClick={toggleBars} className="min-h-11 cursor-pointer py-2 text-sm">Fibre, salt, fat and sugar</summary>
+            <div className="space-y-3 pb-1">{bars}</div>
+          </details>
+        </>
       )}
 
       <details data-testid="figures-provenance" open={open}>

@@ -33,7 +33,9 @@ describe('Spanish quantities, as the parser handles them today', () => {
     expect(parseQuantity('medio aguacate')?.quantity).toEqual({ count: 0.5 });
     expect(parseQuantity('media manzana')?.quantity).toEqual({ count: 0.5 });
     expect(parseQuantity('dos huevos')?.quantity).toEqual({ count: 2 });
-    expect(parseQuantity('una loncha de jamón')?.quantity).toEqual({ count: 1 });
+    expect(parseQuantity('una loncha de jamón')).toEqual({ quantity: { count: 1, unitLabel: 'slice' }, rest: 'jamón' });
+    expect(parseQuantity('200 gramos de arroz')).toEqual({ quantity: { grams: 200 }, rest: 'arroz' });
+    expect(parseQuantity('un puñado de nueces')).toEqual({ quantity: { count: 1, unitLabel: 'handful' }, rest: 'nueces' });
   });
 
   test('the preposition is stripped on the form Spanish actually uses', () => {

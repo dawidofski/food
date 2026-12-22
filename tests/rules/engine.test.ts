@@ -514,3 +514,27 @@ describe('the pattern note is carried, never evaluated into a level', () => {
     expect(cards[0]!.dataNote).toMatch(/understated/);
   });
 });
+
+describe('a limit already pointed out today', () => {
+  const daily = (level: Level) => stub('salt-daily', () => level, { requiresNutrients: ['sodiumMg'], scope: 'daily' });
+  const shown = (ruleId: string, level: Level) => ({ ...ctx(), shownToday: [{ ruleId, level }] });
+
+  test('is not repeated at the same level, and is when it gets worse', () => {
+    expect(evaluate([daily('MODERATE')], ctx()).cards).toHaveLength(1);
+    expect(evaluate([daily('MODERATE')], shown('salt-daily', 'MODERATE')).cards).toEqual([]);
+    expect(evaluate([daily('MODERATE')], shown('salt-daily', 'HIGH')).cards).toEqual([]);
+    expect(evaluate([daily('HIGH')], shown('salt-daily', 'MODERATE')).cards).toHaveLength(1);
+  });
+
+  test('a warning about this entry, or about safety, always shows', () => {
+    const entry = stub('salt-entry', () => 'HIGH', { requiresNutrients: ['sodiumMg'], scope: 'entry' });
+    expect(evaluate([entry], shown('salt-entry', 'HIGH')).cards).toHaveLength(1);
+    expect(evaluate([criticalRule], shown(criticalRule.id, 'CRITICAL')).cards).toHaveLength(1);
+  });
+
+  test('makes room for a new one rather than taking its place among the three', () => {
+    const { cards } = evaluate([daily('HIGH'), highRule, moderateRule, infoRule], shown('salt-daily', 'HIGH'));
+    expect(cards.map((c) => c.ruleId)).not.toContain('salt-daily');
+    expect(cards).toHaveLength(3);
+  });
+});

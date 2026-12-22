@@ -2,8 +2,8 @@ import type { DatasetFood } from '@/types/food';
 import type { FoodRef, FoodSource, Resolution } from '@/types/diary';
 import type { NutrientSet } from '@/types/nutrients';
 import type { ParsedItem } from '@/domain/parseEntry';
-import type { Quantity } from '@/domain/quantity';
-import type { FoodLookup } from '@/domain/foodLookup';
+import { parseQuantity, type Quantity } from '@/domain/quantity';
+import type { FoodLookup, LookupHit } from '@/domain/foodLookup';
 import { mergeClassification, scalePer100g, sumNutrients } from '@/domain/nutrients';
 
 // Task 6 parses faithfully and does not judge magnitude, so this module is the boundary that does.
@@ -28,6 +28,10 @@ const UNIT_ALIASES: Record<string, string> = {
   // A glass is not an FNDDS portion; the dataset's drink serving is the cup (~240 ml).
   glass: 'cup', glasses: 'cup',
 };
+
+/** What a container holds, in ml, for a drink whose portion rows do not name it. Everyday sizes, not a standard. */
+const VOLUME_ML: Record<string, number> = { cup: 240, can: 330, bottle: 330, pint: 568, bowl: 300 };
+const ML_PER_FL_OZ = 29.5735;
 // Leading words of portion labels that are measuring units, not servings. Matching is on the
 // label's FIRST word only, so "1 can (12 fl oz)" (first word "can") is a container, not a measure.
 const SUB_SERVING = new Set([
@@ -142,7 +146,7 @@ function choosePortion(q: Quantity, food: DatasetFood): { grams: number; label?:
     .filter((c) => c.word !== '' && Number.isFinite(c.p.grams) && c.p.grams > 0)
     .filter((c) => (wanted === undefined ? true : c.words.includes(wanted)));
   const rank = (c: (typeof candidates)[number]) => [wanted === undefined ? group(c.word, c.p.label) : 0, tier(c.p.label, c.word, c.words, wanted !== undefined)];
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) return wanted === undefined ? null : byContainer(count, wanted, food);
   // Everything tied on (group, tier) is a set of equally plausible servings. Dataset row order
   // must not decide among them (a rebuild could reorder), so take the middle one by weight, then
   // label: the same "prefer the middle option" rule as sizes ("1 patty" 35 g among 20 g and 75 g
@@ -156,6 +160,35 @@ function choosePortion(q: Quantity, food: DatasetFood): { grams: number; label?:
   if (!best) return null;
   const grams = boundedGrams((count * best.p.grams) / best.n);
   return grams === null ? null : { grams, label: best.p.label };
+}
+
+/**
+ * A container the food has no portion row for. Only these cases, each stated in the label the person sees:
+ *  - slice and piece mean the same thing for a pizza or a cake, so either word finds the other's row;
+ *  - a drink (it lists a fluid ounce) is measured by what the container holds;
+ *  - a bowl or plate of something listed by the cup is counted as one and a quarter cups;
+ *  - a handful is 30 g.
+ * Anything else is null, and the app asks: "a bottle of rice" has no answer to guess at.
+ */
+function byContainer(count: number, wanted: string, food: DatasetFood): { grams: number; label?: string } | null {
+  const swap = wanted === 'slice' ? 'piece' : wanted === 'piece' ? 'slice' : undefined;
+  if (swap !== undefined) {
+    const has = food.portions.some((p) => !NOT_A_SERVING.test(p.label) && parsePortionLabel(p.label).words.includes(swap));
+    return has ? choosePortion({ count, unitLabel: swap }, food) : null;
+  }
+  const say = (grams: number, label: string) => {
+    const g = boundedGrams(grams);
+    return g === null ? null : { grams: g, label };
+  };
+  if (wanted === 'handful') return say(count * 30, '1 handful, counted as 30 g');
+  const flOz = food.portions.find((p) => /^\s*1 fl oz/i.test(p.label));
+  const ml = VOLUME_ML[wanted];
+  if (flOz && ml !== undefined) return say((count * ml * flOz.grams) / ML_PER_FL_OZ, `1 ${wanted}, counted as ${ml} ml`);
+  if (wanted === 'bowl' || wanted === 'plate') {
+    const cup = food.portions.find((p) => /^\s*1 cup/i.test(p.label) && !/dry/i.test(p.label));
+    return cup ? say(count * 1.25 * cup.grams, `1 ${wanted}, counted as 1¼ cups`) : null;
+  }
+  return null;
 }
 
 /** Grams for a quantity of a food, or null; see choosePortion for the rules. Exported for tests only: production code reaches it through `resolveItems`. */
@@ -196,6 +229,47 @@ export function resolveKnownFood(source: FoodSource, food: DatasetFood, grams: n
 }
 
 /**
+ * The helping an everyday word stands for ("bread", "2 eggs"), and the same when the unit typed is the one that
+ * helping is measured in ("a bowl of cereal", "a can of cola"). Undefined otherwise: the food's own portions decide.
+ */
+function servingOf(q: Quantity, hit: LookupHit): { grams: number; label: string } | undefined {
+  if (!hit.serving || q.grams !== undefined) return undefined;
+  const count = q.count;
+  if (count === undefined || !Number.isFinite(count) || count <= 0 || count > MAX_COUNT) return undefined;
+  const { each, ...helping } = hit.serving;
+  let one: { grams: number; label: string } | undefined;
+  if (q.unitLabel === undefined) one = count !== 1 && each ? each : helping;
+  else {
+    const named = new RegExp(`^1 (?:(?:small|thin|medium) )?${q.unitLabel}\\b`);
+    one = [helping, ...(each ? [each] : [])].find((x) => named.test(x.label));
+  }
+  const grams = one ? boundedGrams(count * one.grams) : null;
+  return one && grams !== null ? { grams, label: one.label } : undefined;
+}
+
+/**
+ * "Chicken with rice", "pan con tomate": two foods joined by a word that is sometimes part of a name ("coffee with
+ * milk"). The phrase is tried whole first and split only when that finds nothing AND both halves are found, so no
+ * half is ever dropped. A weight on the whole ("300 g chicken with rice") is not split: nothing says how it divides.
+ *
+ * Run by the caller, before `resolveItems`, so the lines on screen are paired with the items that were resolved.
+ */
+export function splitWith(items: ParsedItem[], lookup: FoodLookup): ParsedItem[] {
+  return items.flatMap((item) => {
+    if (item.quantity.grams !== undefined || lookup.search(item.foodQuery, 1).length > 0) return [item];
+    const parts = item.foodQuery.split(/\s+(?:with|con)\s+/);
+    if (parts.length < 2) return [item];
+    const split = parts.map((p, i): ParsedItem => {
+      const own = i === 0 ? null : parseQuantity(p);
+      return i === 0
+        ? { rawFragment: item.rawFragment, quantity: item.quantity, foodQuery: p }
+        : { rawFragment: p, quantity: own?.quantity ?? { count: 1 }, foodQuery: own?.rest ?? p };
+    });
+    return split.every((s) => s.foodQuery !== '' && lookup.search(s.foodQuery, 1).length > 0) ? split : [item];
+  });
+}
+
+/**
  * Resolves parsed items against a lookup. An item that cannot be resolved safely goes to
  * `needsHelp` and the rest still count; nothing is guessed. Nutrients come from scalePer100g and
  * sumNutrients, so an unrecorded value stays absent (coverage 'unknown' or 'partial'), never zero.
@@ -213,7 +287,7 @@ export function resolveItems(items: ParsedItem[], lookup: FoodLookup): Resolutio
       needsHelp.push(item);
       continue;
     }
-    const chosen = choosePortion(item.quantity, hit.food);
+    const chosen = servingOf(item.quantity, hit) ?? choosePortion(item.quantity, hit.food);
     if (chosen === null) {
       needsHelp.push(item);
       continue;

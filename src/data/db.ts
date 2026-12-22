@@ -1,7 +1,7 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Batch, CustomFood, DiaryEntry } from '@/types/diary';
 import type { OffProduct } from '@/types/food';
-import type { HealthDay } from '@/types/health';
+import type { HealthDay, Workout } from '@/types/health';
 import type { SavedMeal } from '@/domain/savedMeals';
 import type { Profile } from '@/types/profile';
 
@@ -23,8 +23,10 @@ interface FoodDiaryDB extends DBSchema {
   batches: { key: string; value: Batch };
   /** Products scanned from a barcode and read from Open Food Facts, keyed by barcode. A cache, not history. */
   offProducts: { key: string; value: OffProduct };
-  /** What the owner types in from Samsung Health, one row per local day. Not food, so not in `entries`. */
+  /** What the owner types in or imports from Samsung Health, one row per local day. Not food, so not in `entries`. */
   healthDays: { key: string; value: HealthDay };
+  /** Workouts read from Hevy. */
+  workouts: { key: string; value: Workout };
   /** Meals the owner named so they can log them again. Refs only: the foods are looked up fresh each time. */
   savedMeals: { key: string; value: SavedMeal };
   /**
@@ -54,12 +56,12 @@ export type StoredFileHandle = {
 
 const DB_NAME = 'food-diary';
 /**
- * 2 adds `offProducts`; 3 adds `healthDays`; 4 adds `savedMeals`; 5 adds `fileHandles`. Raise this for EVERY store added: `upgrade` runs only when the stored version is below it,
+ * 2 adds `offProducts`; 3 adds `healthDays`; 4 adds `savedMeals`; 5 adds `fileHandles`; 6 adds `workouts`. Raise this for EVERY store added: `upgrade` runs only when the stored version is below it,
  * and `create` below is written to add whatever is missing, so an old database gains the new store and a fresh one
  * gets everything. The repair path in `open()` relies on `create` being safe to call on a database that already
  * holds some of the stores.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 /** Every localStorage key this app writes MUST go through `lsKey`, so `eraseEverything` can find it. */
 export const LS_PREFIX = 'fd.';
 export const lsKey = (name: string): string => `${LS_PREFIX}${name}`;
@@ -67,7 +69,7 @@ const PROFILE_KEY = lsKey('profile');
 
 let dbPromise: Promise<IDBPDatabase<FoodDiaryDB>> | null = null;
 
-const STORES = ['entries', 'customFoods', 'batches', 'offProducts', 'healthDays', 'savedMeals', 'fileHandles'] as const;
+const STORES = ['entries', 'customFoods', 'batches', 'offProducts', 'healthDays', 'savedMeals', 'fileHandles', 'workouts'] as const;
 
 /** Adds whatever is missing, so it serves a fresh database, a version upgrade and the repair in `open()` alike. */
 function create(d: IDBPDatabase<FoodDiaryDB>): void {
@@ -83,6 +85,7 @@ function create(d: IDBPDatabase<FoodDiaryDB>): void {
   if (!d.objectStoreNames.contains('healthDays')) d.createObjectStore('healthDays', { keyPath: 'date' });
   if (!d.objectStoreNames.contains('savedMeals')) d.createObjectStore('savedMeals', { keyPath: 'id' });
   if (!d.objectStoreNames.contains('fileHandles')) d.createObjectStore('fileHandles', { keyPath: 'id' });
+  if (!d.objectStoreNames.contains('workouts')) d.createObjectStore('workouts', { keyPath: 'id' });
 }
 
 function missingStores(d: IDBPDatabase<FoodDiaryDB>): string[] {
@@ -351,13 +354,22 @@ export async function allBatches(): Promise<Batch[]> {
 }
 
 /** Takes one portion off a batch, flooring at zero. A missing id is a no-op and creates no row. */
-export async function decrementBatchPortion(id: string): Promise<void> {
+/** Takes one portion off. Resolves true only when there was one to take, so an undo puts back exactly what was taken. */
+export async function decrementBatchPortion(id: string): Promise<boolean> {
   const tx = (await db()).transaction('batches', 'readwrite');
   const row = await tx.store.get(id);
-  if (row) {
-    const left = Number.isFinite(row.portionsRemaining) ? row.portionsRemaining : 0;
-    await tx.store.put({ ...row, portionsRemaining: Math.max(0, left - 1) });
-  }
+  const left = row && Number.isFinite(row.portionsRemaining) ? row.portionsRemaining : 0;
+  if (row) await tx.store.put({ ...row, portionsRemaining: Math.max(0, left - 1) });
+  await tx.done;
+  return left >= 1;
+}
+
+/** Puts portions back when the entry that took them is undone. */
+export async function returnBatchPortions(id: string, n: number): Promise<void> {
+  if (!Number.isInteger(n) || n <= 0) return;
+  const tx = (await db()).transaction('batches', 'readwrite');
+  const row = await tx.store.get(id);
+  if (row) await tx.store.put({ ...row, portionsRemaining: Math.min(row.portionCount, (row.portionsRemaining || 0) + n) });
   await tx.done;
 }
 
@@ -393,7 +405,7 @@ export async function deleteOffProduct(barcode: string): Promise<void> {
  * One row per local day, keyed by `date`, beside the diary and not inside it: a day can have sleep recorded and no
  * food logged at all. Absent means unknown, so a figure that was not given is never stored as 0.
  */
-const HEALTH_FIGURES = ['sleepScore', 'steps', 'energyBurnedKcal'] as const;
+const HEALTH_FIGURES = ['sleepScore', 'sleepMinutes', 'steps', 'energyBurnedKcal'] as const;
 
 /** Throws on anything that is not a real figure in range, and on any key it does not know. */
 function validatedHealthDay(d: HealthDay): HealthDay {
@@ -413,6 +425,7 @@ function validatedHealthDay(d: HealthDay): HealthDay {
     if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`healthDay.${k} is not finite`);
     if (v < 0) throw new RangeError(`healthDay.${k} is below 0`);
     if (k === 'sleepScore' && v > 100) throw new RangeError('healthDay.sleepScore is above 100');
+    if (k === 'sleepMinutes' && v > 1440) throw new RangeError('healthDay.sleepMinutes is above a day');
     row[k] = v;
   }
   return row;
@@ -442,6 +455,41 @@ export async function allHealthDays(): Promise<HealthDay[]> {
 export async function healthDaysBetween(fromDayKey: string, toDayKey: string): Promise<HealthDay[]> {
   if (fromDayKey > toDayKey) return [];
   return (await db()).getAll('healthDays', IDBKeyRange.bound(fromDayKey, toDayKey));
+}
+
+/**
+ * Writes the given figures into their days in ONE transaction, leaving every other figure of those days as it is. For
+ * an import: a file with only steps must not clear a sleep score.
+ */
+export async function mergeHealthDays(days: HealthDay[]): Promise<void> {
+  const rows = days.map(validatedHealthDay);
+  const tx = (await db()).transaction('healthDays', 'readwrite');
+  for (const row of rows) {
+    const next = { ...(await tx.store.get(row.date)), ...row };
+    if (HEALTH_FIGURES.some((k) => next[k] !== undefined)) await tx.store.put(next);
+  }
+  await tx.done;
+}
+
+// ---- workouts ----
+
+export async function allWorkouts(): Promise<Workout[]> {
+  return (await db()).getAll('workouts');
+}
+
+/** Stores and removes in one transaction, so a sync that fails part-way leaves what was there. */
+export async function saveWorkouts(put: Workout[], removeIds: string[] = []): Promise<void> {
+  const tx = (await db()).transaction('workouts', 'readwrite');
+  const done = tx.done.catch(() => undefined);
+  try {
+    for (const id of removeIds) await tx.store.delete(id);
+    for (const w of put) await tx.store.put({ ...w, startAt: normaliseAt(w.startAt) });
+  } catch (err) {
+    safeAbort(tx);
+    await done;
+    throw err;
+  }
+  await tx.done;
 }
 
 // ---- profile (localStorage) ----
@@ -518,7 +566,7 @@ async function eraseStores(): Promise<void> {
 
 // ---- import (one transaction) ----
 
-export type ImportRows = { entries: DiaryEntry[]; customFoods: CustomFood[]; batches: Batch[]; healthDays: HealthDay[]; savedMeals: SavedMeal[] };
+export type ImportRows = { entries: DiaryEntry[]; customFoods: CustomFood[]; batches: Batch[]; healthDays: HealthDay[]; savedMeals: SavedMeal[]; workouts: Workout[] };
 
 /**
  * Writes already-validated rows to every store a backup carries, in ONE transaction, so an import lands whole or
@@ -539,6 +587,7 @@ const IMPORT_TARGETS: { [K in keyof ImportRows]: (typeof STORES)[number] } = {
   batches: 'batches',
   healthDays: 'healthDays',
   savedMeals: 'savedMeals',
+  workouts: 'workouts',
 };
 
 export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'replace'): Promise<{ added: number; skipped: number }> {
@@ -565,6 +614,7 @@ export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'repla
     // Keyed by day: in merge a local day is kept as it is, as every other local row is.
     for (const h of rows.healthDays) await put(tx.objectStore('healthDays'), h, h.date);
     for (const m of rows.savedMeals) await put(tx.objectStore('savedMeals'), m, m.id);
+    for (const w of rows.workouts) await put(tx.objectStore('workouts'), w, w.id);
   } catch (err) {
     safeAbort(tx);
     await done;

@@ -223,3 +223,50 @@ describe('scanning a barcode', () => {
     expect(await allEntriesIncludingTombstones()).toEqual([]);
   });
 });
+
+describe('the camera', () => {
+  const video = { stop: vi.fn() };
+  const stream = { getTracks: () => [video], getVideoTracks: () => [] } as unknown as MediaStream;
+  const camera = (over: Partial<ScanDeps>): ScanDeps => ({
+    find: found, availability: () => ({ kind: 'available' }), openCamera: async () => ({ ok: true, stream }),
+    getDetector: () => ({ detect: async () => [] }), stopCamera: vi.fn(), ...over,
+  });
+  const open = async (d: ScanDeps) => { render(<Log deps={deps} scan={d} />); await press(/scan a barcode/i); };
+
+  test('starts by itself and reads a barcode into the review, with nothing logged', async () => {
+    const d = camera({ getDetector: () => ({ detect: async () => [{ rawValue: COLA }] }) });
+    await open(d);
+    expect(await screen.findByTestId('scan-review', undefined, { timeout: 4000 })).toHaveTextContent('Coca-Cola');
+    expect(d.stopCamera).toHaveBeenCalledWith(stream);
+    expect(await allEntriesIncludingTombstones()).toEqual([]);
+  });
+
+  test('a reader that keeps failing says so instead of looking blind', async () => {
+    await open(camera({ getDetector: () => ({ detect: async () => { throw new Error('service unavailable'); } }) }));
+    expect(await screen.findByText(/reader is not working on this phone \(service unavailable\)/i, undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  test('a camera that opens after the panel was closed is switched off', async () => {
+    let give: (r: { ok: true; stream: MediaStream }) => void = () => undefined;
+    const d = camera({ openCamera: () => new Promise((r) => { give = r; }) });
+    await open(d);
+    await press(/^cancel$/i);
+    await act(async () => { give({ ok: true, stream }); });
+    expect(d.stopCamera).toHaveBeenLastCalledWith(stream);
+  });
+
+  test('a refused camera says what to do and can be tried again', async () => {
+    const openCamera = vi.fn(async () => ({ ok: false as const, reason: 'The camera is not allowed for this app.' }));
+    await open(camera({ openCamera }));
+    expect(await screen.findByText(/not allowed for this app/i)).toBeInTheDocument();
+    await press(/try the camera again/i);
+    expect(openCamera).toHaveBeenCalledTimes(2);
+  });
+
+  test('a photo works when the live camera does not', async () => {
+    await open(camera({ openCamera: async () => ({ ok: false, reason: 'busy' }), readPhoto: async () => COLA }));
+    const input = screen.getByLabelText(/take a photo of it instead/i);
+    await act(async () => { fireEvent.change(input, { target: { files: [new File(['x'], 'p.jpg', { type: 'image/jpeg' })] } }); });
+    expect(await screen.findByTestId('scan-review')).toHaveTextContent('Coca-Cola');
+  });
+});

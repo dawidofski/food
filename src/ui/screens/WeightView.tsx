@@ -217,8 +217,8 @@ export default function WeightView() {
   );
 }
 
-/** The entry form, moved here from the missing screen unchanged in behaviour. */
-function WeightForm({ profile, today, onSaved }: { profile: Profile | null; today: string; onSaved: () => void }) {
+/** One weigh-in for today. Also used on the Goals screen. */
+export function WeightForm({ profile, today, onSaved }: { profile: Profile | null; today: string; onSaved: () => void }) {
   const [value, setValue] = useState('');
   const [note, setNote] = useState<string | null>(null);
 
