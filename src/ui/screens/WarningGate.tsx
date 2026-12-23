@@ -31,10 +31,11 @@ export function ResolvedLines({ lines }: { lines: ResolvedLine[] }) {
             )}
             {l.source === 'batch' && <span className="ml-1 text-sm font-normal text-slate-700 dark:text-slate-300">(from a batch)</span>}
             {(l.source === 'custom' || l.selfReported) && <SelfReportedBadge />}
+            {l.scanned && <OpenFoodFactsBadge part />}
             {l.source === 'off' && <OpenFoodFactsBadge {...(l.offLastModified !== undefined ? { lastModified: l.offLastModified } : {})} />}
           </p>
           {l.unusual && (
-            <p data-testid="unusual-serving" className="mt-1 rounded-lg border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2 text-amber-950 dark:text-amber-200">
+            <p data-testid="unusual-serving" className="mt-1 rounded-xl border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2 text-amber-950 dark:text-amber-200">
               {l.count !== undefined && l.portionLabel !== undefined ? `${fmtCount(l.count)} × ${l.portionLabel} ` : ''}
               {l.name}, {fmtGrams(l.grams)} — is that right?{' '}
               {l.unusual.kind === 'huge' && 'That is over 1 kg for one item.'}
@@ -55,7 +56,7 @@ export function ResolvedLines({ lines }: { lines: ResolvedLine[] }) {
 export function CheckNotes({ failures }: { failures: RuleFailure[] }) {
   if (failures.length === 0) return null;
   return (
-    <div data-testid="check-note" role="note" className="rounded-lg border border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-900 p-2 text-sm text-slate-900 dark:text-slate-100">
+    <div data-testid="check-note" role="note" className="rounded-xl border border-slate-500 bg-slate-50 dark:bg-slate-900 p-2 text-sm text-slate-900 dark:text-slate-100">
       {failures.map((f) => (
         <p key={f.ruleId + f.message}>
           {f.category === 'safety'
@@ -72,7 +73,7 @@ export function CheckNotes({ failures }: { failures: RuleFailure[] }) {
 /** Rules whose figures come from the person's targets, so on generic targets their cards must say so. */
 const TARGET_RULES = new Set(['added-sugar-entry', 'added-sugar-daily', 'nutrient-density', 'saturated-fat-daily', 'sodium-entry', 'sodium-daily', 'trans-fat']);
 
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
 export default function WarningGate({ flow }: { flow: EntryFlow }) {
   const asking = flow.stage === 'questions';
@@ -81,7 +82,7 @@ export default function WarningGate({ flow }: { flow: EntryFlow }) {
       <div
         role="dialog"
         aria-label="Before this is saved"
-        className="max-h-[92vh] w-full max-w-xl space-y-3 overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-950 p-4 shadow-xl dark:border-t dark:border-slate-700"
+        className="max-h-[92vh] w-full max-w-xl space-y-3 overflow-y-auto rounded-t-2xl bg-enamel dark:bg-slate-950 p-4 shadow-xl dark:border-t dark:border-slate-700"
       >
         {flow.viewingAlternatives ? (
           <Alternatives cards={flow.cards} onBack={flow.backToGate} onAddAnyway={() => void flow.addAnyway()} onCancel={() => void flow.cancel()} />
@@ -92,7 +93,7 @@ export default function WarningGate({ flow }: { flow: EntryFlow }) {
 
             {asking &&
               flow.questions.map((q) => (
-                <div key={q.answerKey} role="group" aria-label={q.question} className="rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+                <div key={q.answerKey} role="group" aria-label={q.question} className="card">
                   <p className="text-base font-medium">{q.question}</p>
                   <div className="mt-2 flex gap-2">
                     <button type="button" className={`${btn} flex-1`} onClick={() => flow.answer(q.answerKey, true)}>Yes</button>
@@ -118,7 +119,7 @@ export default function WarningGate({ flow }: { flow: EntryFlow }) {
 
             <div className="flex flex-col gap-2">
               {!asking && (
-                <button type="button" onClick={() => void flow.addAnyway()} className={`${btn} bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>
+                <button type="button" onClick={() => void flow.addAnyway()} className={`${btn} bg-yolk-400 text-ink`}>
                   Add anyway
                 </button>
               )}

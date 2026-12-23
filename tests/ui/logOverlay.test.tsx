@@ -97,7 +97,7 @@ describe('logging from anywhere', () => {
   test('is offered on the diary, trends and food tabs and not on settings', async () => {
     await app();
     expect(logButton()).toBeInTheDocument();
-    goTo('Trends');
+    goTo('Goals and trends');
     expect(logButton()).toBeInTheDocument();
     goTo('Food');
     expect(logButton()).toBeInTheDocument();

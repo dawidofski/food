@@ -5,8 +5,11 @@ import type { Amounts, IntakeKey, Supplement } from '@/types/supplement';
 import { intakeLabel, intakeName } from '@/ui/intakeText';
 
 const UNITS = ['capsule', 'tablet', 'softgel', 'scoop', 'serving', 'drop', 'sachet', 'gummy', 'ml'];
-const field = 'min-h-12 w-full rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-3 text-base';
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-sm';
+const field = 'min-h-12 w-full rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-3 text-base';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-sm';
+
+type How = 'daily' | 'weekdays' | 'weekly' | 'every';
+const WEEK = [['Mo', 'Monday'], ['Tu', 'Tuesday'], ['We', 'Wednesday'], ['Th', 'Thursday'], ['Fr', 'Friday'], ['Sa', 'Saturday'], ['Su', 'Sunday']] as const;
 
 export type Draft = Partial<Omit<Supplement, 'amounts'>> & { amounts?: Amounts };
 
@@ -24,7 +27,9 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
   const [name, setName] = useState(draft.name ?? '');
   const [unit, setUnit] = useState(draft.unit ?? 'capsule');
   const [usual, setUsual] = useState(text(draft.usual ?? 1));
-  const [every, setEvery] = useState(text(draft.everyDays ?? 1));
+  const [how, setHow] = useState<How>(draft.weekdays?.length ? 'weekdays' : draft.everyDays === 7 ? 'weekly' : (draft.everyDays ?? 1) > 1 ? 'every' : 'daily');
+  const [every, setEvery] = useState(text(draft.everyDays ?? 2));
+  const [weekdays, setWeekdays] = useState<number[]>(draft.weekdays ?? []);
   const [rows, setRows] = useState<Partial<Record<IntakeKey, string>>>(() =>
     Object.fromEntries((Object.entries(draft.amounts ?? {}) as [IntakeKey, number][]).map(([k, v]) => [k, text(v * (draft.usual ?? 1))])));
   /** Per one unit, so changing how many are taken moves every amount with it and rounding never adds up. */
@@ -56,10 +61,11 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
   const save = (e: FormEvent) => {
     e.preventDefault();
     const n = parse(usual);
-    const days = parse(every);
+    const days = how === 'every' ? parse(every) : how === 'weekly' ? 7 : 1;
     if (name.trim() === '') return setError('Give it a name.');
     if (n === undefined || n > 50) return setError('Say how many you take at a time: more than 0 and at most 50.');
     if (days === undefined || !Number.isInteger(days) || days > 90) return setError('Days between doses needs a whole number from 1 to 90.');
+    if (how === 'weekdays' && weekdays.length === 0) return setError('Choose at least one day of the week.');
     const amounts: Amounts = {};
     for (const k of shown) {
       if (rows[k]!.trim() === '') continue;
@@ -77,7 +83,7 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
       unit,
       amounts,
       usual: n,
-      ...(days > 1 ? { everyDays: days } : {}),
+      ...(how === 'weekdays' && weekdays.length < 7 ? { weekdays: [...weekdays].sort((a, b) => a - b) } : days > 1 ? { everyDays: days } : {}),
       active: draft.active ?? true,
       addedAt: draft.addedAt ?? new Date().toISOString(),
     };
@@ -91,7 +97,7 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
         <label htmlFor="sp-name" className="block text-sm font-medium">Name</label>
         <input id="sp-name" value={name} onChange={(e) => setName(e.target.value)} className={field} />
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <div>
           <label htmlFor="sp-usual" className="block text-sm font-medium">I take</label>
           <input id="sp-usual" inputMode="decimal" value={usual} onChange={(e) => take(e.target.value)} className={field} />
@@ -102,17 +108,39 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
             {units.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </div>
+      </div>
+      <div>
+        <label htmlFor="sp-how" className="block text-sm font-medium">How often</label>
+        <select id="sp-how" value={how} onChange={(e) => setHow(e.target.value as How)} className={field}>
+          <option value="daily">Every day</option>
+          <option value="weekdays">On certain days of the week</option>
+          <option value="weekly">Once a week, on any day</option>
+          <option value="every">Every few days</option>
+        </select>
+      </div>
+      {how === 'weekdays' && (
+        <div role="group" aria-label="Days of the week" className="grid grid-cols-7 gap-1">
+          {WEEK.map(([short, full], i) => {
+            const on = weekdays.includes(i + 1);
+            return (
+              <button key={full} type="button" aria-label={full} aria-pressed={on} onClick={() => setWeekdays((w) => (on ? w.filter((d) => d !== i + 1) : [...w, i + 1]))}
+                className={`min-h-12 rounded-xl border text-sm ${on ? 'border-sky-700 bg-sky-700 font-semibold text-white dark:border-sky-300 dark:bg-sky-300 dark:text-ink' : 'border-slate-500'}`}>{short}</button>
+            );
+          })}
+        </div>
+      )}
+      {how === 'every' && (
         <div>
-          <label htmlFor="sp-every" className="block text-sm font-medium">Every … days</label>
+          <label htmlFor="sp-every" className="block text-sm font-medium">Days from one dose to the next</label>
           <input id="sp-every" inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value)} className={field} />
         </div>
-      </div>
+      )}
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{`What ${parse(usual) === 1 ? `one ${unit} holds` : `${usual || '?'} ${unit}s together hold`}`}</legend>
         {shown.map((k) => (
           <div key={k} className="flex items-center gap-2">
             <label htmlFor={`sp-${k}`} className="min-w-0 flex-1 text-sm">{intakeName(k)}</label>
-            <input id={`sp-${k}`} inputMode="decimal" value={rows[k]} onChange={(e) => amount(k, e.target.value)} className="min-h-11 w-24 rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-2 text-right" />
+            <input id={`sp-${k}`} inputMode="decimal" value={rows[k]} onChange={(e) => amount(k, e.target.value)} className="min-h-11 w-24 rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-2 text-right" />
             <span className="w-8 text-sm">{intakeLabel(k).unit}</span>
           </div>
         ))}
@@ -124,7 +152,7 @@ export default function SupplementForm({ draft, note, onSaved, onCancel }: { dra
       </fieldset>
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" className="min-h-12 flex-1 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-base font-medium text-white dark:text-slate-900">Save</button>
+        <button type="submit" className="min-h-12 flex-1 rounded-xl bg-yolk-400 px-4 text-base font-medium text-ink">Save</button>
         <button type="button" onClick={onCancel} className={btn}>Cancel</button>
       </div>
     </form>

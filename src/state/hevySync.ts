@@ -110,7 +110,7 @@ async function read(all: boolean, get: typeof fetch): Promise<{ workouts: number
 
 let running: Promise<boolean> | null = null;
 
-/** Syncs when there is a key and the last sync is old enough. Resolves true when it did; a failure is kept for the Goals page. */
+/** Syncs when there is a key and the last sync is old enough. Resolves true when it did; a failure is kept for Settings to show. */
 export function syncHevyIfDue(now = Date.now(), get?: typeof fetch): Promise<boolean> {
   const last = lastHevySync();
   if (getHevyKey() === null || (last !== null && now - new Date(last).getTime() < HEVY_EVERY_MS)) return Promise.resolve(false);

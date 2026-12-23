@@ -1,3 +1,4 @@
+import type { Profile } from '@/types/profile';
 import { localDayKey } from './dayBoundary';
 import { isKnownValue } from './nutrients';
 import type { DayTotals } from './totals';
@@ -136,3 +137,6 @@ export function weightProgress(startKg: number, targetKg: number, nowKg: number,
     away: !reached && rate !== 0 && Math.sign(rate) === -need,
   };
 }
+
+/** The newest weigh-in, whatever order they were kept in. */
+export const latestWeight = (p: Pick<Profile, 'weightLog'> | null) => [...(p?.weightLog ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1)).pop();

@@ -8,8 +8,8 @@ import AutoBackup from '@/ui/components/AutoBackup';
 
 /** Backup (export and import), what this browser promises about keeping the data, and erase everything. */
 
-const btn = 'min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-4';
-const section = 'space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3';
+const btn = 'min-h-11 rounded-xl border border-slate-500 px-4';
+const section = 'space-y-3 card';
 
 const fmtDate = (d: Date): string => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -181,7 +181,7 @@ export function EraseSettings({ onErased }: { onErased?: () => void }) {
   };
 
   return (
-    <section aria-labelledby="erase-h" className={`${section} border-red-300 dark:border-red-800`}>
+    <section aria-labelledby="erase-h" className={`${section} border-2 border-red-300 dark:border-red-800`}>
       <h2 id="erase-h" className="text-lg font-semibold">Erase everything</h2>
       {!confirming ? (
         <>
@@ -197,10 +197,10 @@ export function EraseSettings({ onErased }: { onErased?: () => void }) {
             back is the way to undo this.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => void erase()} className="min-h-12 rounded-lg bg-red-700 dark:bg-red-800 px-4 text-white disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => void erase()} className="min-h-12 rounded-xl bg-red-700 dark:bg-red-800 px-4 text-white disabled:opacity-50">
               Yes, erase everything
             </button>
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4">
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="min-h-12 rounded-xl border border-slate-500 px-4">
               Cancel
             </button>
           </div>

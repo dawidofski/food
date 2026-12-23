@@ -41,7 +41,7 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
   }, []);
 
   if (say === null) return null;
-  const btn = 'min-h-12 flex-1 rounded-lg border border-slate-900 dark:border-slate-100 px-4 text-base font-medium';
+  const btn = 'min-h-12 flex-1 rounded-xl border border-slate-900 dark:border-slate-100 px-4 text-base font-medium';
   return (
     <div className="mx-auto w-full max-w-xl p-4 pb-0">
       <section data-testid="health-link" role="status" className="space-y-3 rounded-xl border-2 border-slate-900 dark:border-slate-100 p-4">
@@ -52,7 +52,7 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
             <div className="flex gap-2">
               <button
                 type="button"
-                className={`${btn} bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}
+                className={`${btn} bg-yolk-400 text-ink`}
                 onClick={() => {
                   try {
                     pairWith(say.link.token);

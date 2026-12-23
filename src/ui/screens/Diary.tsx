@@ -23,6 +23,7 @@ import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
+import { MEAL_COLOR } from '@/ui/mealColor';
 import EntryDetail from './EntryDetail';
 
 const timeOf = (at: string): string => {
@@ -32,7 +33,7 @@ const timeOf = (at: string): string => {
 
 function dayLabel(key: string): string {
   const [y, m, d] = key.split('-').map(Number);
-  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).toLocaleDateString('en-GB', { weekday: 'short' });
 }
 
 const shiftDay = (key: string, days: number): string => {
@@ -40,6 +41,19 @@ const shiftDay = (key: string, days: number): string => {
   d.setDate(d.getDate() + days);
   return localDayKey(d);
 };
+
+/** Which meals of a day have something in them, each in its own colour. */
+function MealDots({ entries, dayKey }: { entries: DiaryEntry[]; dayKey: string }) {
+  const by = mealTotals(entries, dayKey);
+  const meals = MEAL_GROUPS.filter((g) => by[g].entryCount > 0);
+  const n = meals.reduce((sum, g) => sum + by[g].entryCount, 0);
+  return (
+    <span className="mt-1 flex h-1.5 gap-0.5">
+      {meals.map((g) => <span key={g} aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: MEAL_COLOR[g] }} />)}
+      <span className="sr-only">{n === 0 ? 'nothing logged' : `${n} logged`}</span>
+    </span>
+  );
+}
 
 export default function Diary({
   deps = defaultDeps,
@@ -164,16 +178,16 @@ export default function Diary({
   const weightKg = profile ? currentWeightKg(profile) : undefined;
 
   const row = (e: DiaryEntry) => (
-    <li key={e.id} className="border-b border-slate-200 dark:border-slate-800">
-      <button type="button" onClick={() => setOpenId(e.id)} className="min-h-14 w-full py-2 text-left">
-        <span className="block text-base">{e.rawText}</span>
+    <li key={e.id} className="pl-[1.125rem]">
+      <button type="button" onClick={() => setOpenId(e.id)} className="min-h-12 w-full py-1.5 text-left">
+        <span className="block text-[0.9375rem] leading-snug">{e.rawText}</span>
         <span className="block text-xs text-slate-600 dark:text-slate-400">
           {[
             ...(e.timeUnknown ? [] : [timeOf(e.at)]),
             ...(isKnownValue(e.nutrients.energyKcal) ? [`${fmtAmount(e.nutrients.energyKcal)} kcal`] : []),
-          ].join(' · ')}
+          ].join(', ')}
           {e.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
-          {e.items.some((i) => i.source === 'off') && <OpenFoodFactsBadge />}
+          {e.items.some((i) => i.source === 'off' || i.scanned) && <OpenFoodFactsBadge part={!e.items.some((i) => i.source === 'off')} />}
           <CorrectedBadge keys={e.correctedKeys} />
         </span>
       </button>
@@ -182,8 +196,8 @@ export default function Diary({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Diary</h1>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h1>Diary</h1>
         <div className="flex items-center gap-1">
           {dayKey !== todayKey && (
             <button type="button" onClick={() => goTo(todayKey)} className="min-h-11 px-2 text-sm underline">Today</button>
@@ -196,7 +210,7 @@ export default function Diary({
             value={dayKey}
             max={todayKey}
             onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) goTo(e.target.value); }}
-            className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-sm"
+            className="min-h-11 rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-2 text-sm"
           />
           <button type="button" aria-label="A week later" disabled={weekEnd >= todayKey} onClick={() => moveWeek(7)} className="min-h-11 min-w-11 text-xl disabled:opacity-30">›</button>
         </div>
@@ -209,10 +223,11 @@ export default function Diary({
             type="button"
             aria-current={k === dayKey ? 'date' : undefined}
             onClick={() => setDayKey(k)}
-            className={`min-h-14 rounded-lg border px-1 text-xs ${k === dayKey ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800 font-semibold' : 'border-slate-300 dark:border-slate-700'}`}
+            className={`flex min-h-[4.25rem] flex-col items-center justify-center rounded-2xl text-xs ${k === dayKey ? 'on-ink bg-ink text-white dark:bg-slate-100 dark:text-ink' : 'text-slate-700 dark:text-slate-300'}`}
           >
-            <span className="block">{dayLabel(k)}</span>
-            <span className="block text-slate-600 dark:text-slate-400">{dayTotals(entries, k).entryCount || '·'}</span>
+            <span>{dayLabel(k)}</span>{' '}
+            <span className="figure text-lg leading-tight">{Number(k.slice(8))}</span>{' '}
+            <MealDots entries={entries} dayKey={k} />
           </button>
         ))}
       </nav>
@@ -223,7 +238,7 @@ export default function Diary({
 
       {loaded && !loadError && (
         <DayFigures
-          headline
+          byMeal={byMeal}
           totals={totals}
           targets={targets}
           {...(profile?.activityLevel ? { activityLevel: profile.activityLevel } : {})}
@@ -232,9 +247,7 @@ export default function Diary({
         />
       )}
 
-      {loaded && !loadError && <DayIntake entries={entries} dayKey={dayKey} profile={profile} targets={targets} now={now} reloadToken={reloadToken} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
-
-      {loaded && !loadError && MEAL_GROUPS.map((g) => {
+      {loaded && !loadError && <div className="divide-y divide-slate-200 py-2 card dark:divide-slate-800">{MEAL_GROUPS.map((g) => {
         const slot = byMeal[g];
         // "Earlier" holds entries logged before slots existed; it is not a time of day, so it appears only when
         // it has something in it.
@@ -244,12 +257,15 @@ export default function Diary({
             <ul>{dayEntries.filter((e) => (g === 'earlier' ? mealTotals([e], dayKey).earlier.entryCount > 0 : e.meal === g)).map(row)}</ul>
           </MealSection>
         );
-      })}
+      })}</div>}
 
-      <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
+      {loaded && !loadError && <DayIntake entries={entries} dayKey={dayKey} profile={profile} targets={targets} now={now} reloadToken={reloadToken} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
 
-      <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
-      <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => setTyped((n) => n + 1)} />
+      <div className="space-y-2 card">
+        <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
+        <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
+        <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => setTyped((n) => n + 1)} />
+      </div>
     </main>
   );
 }

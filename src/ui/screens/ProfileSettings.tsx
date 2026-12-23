@@ -30,8 +30,8 @@ const OVERRIDES: { key: OverrideKey; label: string; unit: string }[] = [
   { key: 'addedSugarsG', label: 'Added sugars', unit: 'g' },
 ];
 
-const btn = 'min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-4';
-const section = 'space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3';
+const btn = 'min-h-11 rounded-xl border border-slate-500 px-4';
+const section = 'space-y-3 card';
 
 export default function ProfileSettings() {
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
@@ -238,7 +238,7 @@ function GoalSection({ profile, hasBody, save, reported }: { profile: Profile; h
         </div>
 
         {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-        <button type="submit" className="min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-white dark:text-slate-900">Save goal</button>
+        <button type="submit" className="min-h-12 rounded-xl bg-yolk-400 px-4 text-ink">Save goal</button>
       </form>
       <TargetSources profile={profile} reported={reported} />
     </section>
@@ -343,7 +343,7 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
 
 function SourceList({ lines }: { lines: string[] }) {
   return (
-    <div className="space-y-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-3">
+    <div className="space-y-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-3">
       <h3 className="text-sm font-semibold">Where your targets come from</h3>
       <ul className="space-y-1 text-sm">
         {lines.map((l) => <li key={l}>{l}</li>)}
@@ -551,7 +551,7 @@ function Overrides({ profile, save, reported }: { profile: Profile; save: SaveFn
           </div>
         ))}
         {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-        <button type="submit" className="min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-white dark:text-slate-900">Save overrides</button>
+        <button type="submit" className="min-h-12 rounded-xl bg-yolk-400 px-4 text-ink">Save overrides</button>
       </form>
     </section>
   );

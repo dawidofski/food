@@ -1,3 +1,4 @@
+import { daysPerDose } from '@/domain/doseDays';
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Batch, CustomFood, DiaryEntry } from '@/types/diary';
 import type { OffProduct } from '@/types/food';
@@ -582,17 +583,18 @@ export const doseId = (date: string, supplementId: string): string => `${date}|$
 
 /** A dose as it is kept: the supplement's amounts as they are at this moment. */
 export const doseOf = (date: string, s: Supplement, units: number): SupplementDose => ({
-  id: doseId(date, s.id), date, supplementId: s.id, name: s.name, unit: s.unit, units, amounts: { ...s.amounts }, ...(s.everyDays ? { everyDays: s.everyDays } : {}),
+  id: doseId(date, s.id), date, supplementId: s.id, name: s.name, unit: s.unit, units, amounts: { ...s.amounts }, ...(daysPerDose(s) > 1 ? { everyDays: daysPerDose(s) } : {}),
 });
 
-/** Sets how many units of a supplement were taken on a day; none removes the row. */
+/** Sets how many units of a supplement were taken on a day; none removes the row. A row already there keeps the amounts it was taken with. */
 export async function setDose(date: string, s: Supplement, units: number): Promise<void> {
   assertFiniteNumber('dose units', units);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RangeError(`dose date is not a day key: ${date}`);
   const d = await db();
   const id = doseId(date, s.id);
   if (units <= 0) return void (await d.delete('supplementDoses', id));
-  await d.put('supplementDoses', doseOf(date, s, units));
+  const had = await d.get('supplementDoses', id);
+  await d.put('supplementDoses', had ? { ...had, units } : doseOf(date, s, units));
 }
 
 /** Everything taken from one day to another, both included. */

@@ -38,9 +38,7 @@ function CitationBlock({ c }: { c: Citation }) {
 function EvidenceLine({ e }: { e: Evidence }) {
   return (
     <p className="mt-2 text-xs font-medium">
-      Evidence strength: {e.strength}
-      <span aria-hidden> · </span>
-      <span>{e.body}</span>
+      Evidence strength: {e.strength}. <span>{e.body}</span>
     </p>
   );
 }
@@ -60,7 +58,7 @@ export default function WarningCard({ card }: { card: Card }) {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className={`inline-block rounded px-2 py-0.5 text-xs font-semibold uppercase ${t.badge}`}>{t.label}</span>
+          <span className={`inline-block rounded px-2 py-0.5 text-xs font-semibold ${t.badge}`}>{t.label}</span>
           <h3 className="mt-1 text-base font-semibold">{card.title}</h3>
         </div>
         {collapsible && (

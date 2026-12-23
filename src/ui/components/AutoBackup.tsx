@@ -23,7 +23,7 @@ import {
  * had stopped moving, which is the same as lying to him slowly.
  */
 
-const btn = 'min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-4';
+const btn = 'min-h-11 rounded-xl border border-slate-500 px-4';
 
 const fmt = (d: Date): string =>
   `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} at ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;

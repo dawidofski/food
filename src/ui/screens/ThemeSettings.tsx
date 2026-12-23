@@ -13,14 +13,14 @@ export default function ThemeSettings() {
     applyTheme(pref);
   }, [pref]);
   return (
-    <section aria-labelledby="theme-heading" className="space-y-2 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+    <section aria-labelledby="theme-heading" className="space-y-2 card">
       <h2 id="theme-heading" className="text-lg font-semibold">Appearance</h2>
       <div role="radiogroup" aria-labelledby="theme-heading" className="flex gap-2">
         {THEME_PREFS.map((p) => (
           <label
             key={p}
-            className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg border text-base ${
-              pref === p ? 'border-slate-900 bg-slate-100 font-semibold dark:border-slate-100 dark:bg-slate-800' : 'border-slate-400 dark:border-slate-500'
+            className={`flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border text-base ${
+              pref === p ? 'border-sky-700 bg-sky-50 font-semibold dark:border-sky-400 dark:bg-sky-950' : 'border-slate-500'
             }`}
           >
             <input

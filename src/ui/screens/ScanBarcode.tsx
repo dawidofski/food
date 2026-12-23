@@ -75,8 +75,8 @@ const HINT_AFTER_MS = 7000;
 /** This many failures in a row is a broken reader, not a blurred picture. */
 const FAILURES_BEFORE_SAYING = 4;
 
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
-const primary = 'min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-base text-white dark:text-slate-900';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
+const primary = 'min-h-12 rounded-xl bg-yolk-400 px-4 text-base text-ink';
 
 type Stage = 'entering' | 'looking' | 'review';
 
@@ -86,6 +86,7 @@ export default function ScanBarcode({
   onClose,
   onEnterManually,
   onProduct,
+  forBatch = false,
 }: {
   deps?: ScanDeps;
   /** Hands the proposed food to the entry flow, which runs the usual rules, gate and confirmation. */
@@ -95,6 +96,8 @@ export default function ScanBarcode({
   onEnterManually: () => void;
   /** Takes over once a barcode has been looked up, found or not: nothing is reviewed here then. Used for supplements. */
   onProduct?: (barcode: string, name: string | undefined, why?: string) => void;
+  /** The food goes into a batch being cooked, not onto a plate: only the words and the starting weight differ. */
+  forBatch?: boolean;
 }) {
   const [stage, setStage] = useState<Stage>('entering');
   const [typed, setTyped] = useState('');
@@ -159,7 +162,8 @@ export default function ScanBarcode({
         stopEverything();
         setProduct(result.product);
         setFromCache(result.fromCache);
-        setGrams(String(result.product.servingGrams ?? 100));
+        // How much goes in a pot has nothing to do with one serving, so nothing is filled in for it.
+        setGrams(forBatch ? '' : String(result.product.servingGrams ?? 100));
         setStage('review');
         return;
       }
@@ -167,11 +171,11 @@ export default function ScanBarcode({
       setOfferManual(true);
       setError(
         result.kind === 'not-found'
-          ? `Barcode ${barcode} is not in Open Food Facts. Nothing has been saved. You can add this food yourself instead.`
+          ? `Barcode ${barcode} is not in Open Food Facts. Nothing has been saved. ${forBatch ? 'Type it as an ingredient, or enter its label under My foods first.' : 'You can add this food yourself instead.'}`
           : result.reason,
       );
     },
-    [deps, stopEverything, onProduct],
+    [deps, stopEverything, onProduct, forBatch],
   );
 
   const onDetected = useCallback(
@@ -305,7 +309,7 @@ export default function ScanBarcode({
     if (!product) return;
     const g = Number(grams.replace(',', '.'));
     if (!Number.isFinite(g) || g <= 0 || g > 5000) {
-      setError('Say how much of it you are eating, in grams — more than 0 and at most 5000.');
+      setError(`Say how much of it ${forBatch ? 'goes in' : 'you are eating'}, in grams: more than 0 and at most 5000.`);
       return;
     }
     stopEverything();
@@ -324,7 +328,7 @@ export default function ScanBarcode({
     <section
       data-testid="scan-panel"
       aria-labelledby="scan-heading"
-      className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3"
+      className="space-y-3 card"
     >
       <h2 id="scan-heading" className="text-lg font-semibold">Scan a barcode</h2>
 
@@ -342,7 +346,7 @@ export default function ScanBarcode({
                 muted
                 playsInline
                 data-testid="scan-video"
-                className={`w-full rounded-lg bg-slate-200 dark:bg-slate-800 ${cameraOn ? '' : 'hidden'}`}
+                className={`w-full rounded-xl bg-slate-200 dark:bg-slate-800 ${cameraOn ? '' : 'hidden'}`}
               />
               {cameraOn && (
                 <>
@@ -392,7 +396,7 @@ export default function ScanBarcode({
               autoComplete="off"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              className="min-h-12 w-full rounded-lg border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
+              className="min-h-12 w-full rounded-xl border border-slate-500 px-3 text-lg"
             />
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={stage === 'looking'} className={`${primary} disabled:opacity-50`}>
@@ -407,7 +411,7 @@ export default function ScanBarcode({
           )}
           {offerManual && (
             <button type="button" onClick={() => { stopEverything(); onEnterManually(); }} className={btn}>
-              Enter the nutrition myself
+              {forBatch ? 'Type the ingredient' : 'Enter the nutrition myself'}
             </button>
           )}
           <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -420,6 +424,7 @@ export default function ScanBarcode({
       {stage === 'review' && product && (
         <Review
           product={product}
+          forBatch={forBatch}
           fromCache={fromCache}
           grams={grams}
           onGrams={setGrams}
@@ -434,9 +439,10 @@ export default function ScanBarcode({
 }
 
 function Review({
-  product, fromCache, grams, onGrams, error, onConfirm, onCancel, onRefetch,
+  product, forBatch, fromCache, grams, onGrams, error, onConfirm, onCancel, onRefetch,
 }: {
   product: OffProduct;
+  forBatch: boolean;
   fromCache: boolean;
   grams: string;
   onGrams: (v: string) => void;
@@ -455,18 +461,19 @@ function Review({
         {product.brand !== undefined && <p className="text-sm text-slate-700 dark:text-slate-300">{product.brand}</p>}
         <p className="text-sm text-slate-600 dark:text-slate-400">
           Barcode {product.barcode}
-          {product.packSize !== undefined && ` · pack size ${product.packSize}`}
+          {product.packSize !== undefined && `, pack size ${product.packSize}`}
         </p>
       </div>
 
       <p className="text-sm">
-        Nothing has been saved yet. Read what was found, say how much you are eating, and the usual checks run before
-        anything goes into the diary.
+        {forBatch
+          ? 'Check that it is the right product and say how much of it goes in. Weigh it as it comes out of the pack: the figures are for that, dry pasta included.'
+          : 'Nothing has been saved yet. Read what was found, say how much you are eating, and the usual checks run before anything goes into the diary.'}
       </p>
 
       <div>
         <label htmlFor="scan-grams" className="block text-sm font-medium">
-          How much are you eating, in grams{product.perMlNotPerGram ? ' (1 ml counted as 1 g)' : ''}?
+          {forBatch ? 'How much goes in, in grams' : 'How much are you eating, in grams'}{product.perMlNotPerGram ? ' (1 ml counted as 1 g)' : ''}?
         </label>
         <input
           id="scan-grams"
@@ -474,9 +481,9 @@ function Review({
           inputMode="decimal"
           value={grams}
           onChange={(e) => onGrams(e.target.value)}
-          className="mt-1 min-h-12 w-full rounded-lg border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
+          className="mt-1 min-h-12 w-full rounded-xl border border-slate-500 px-3 text-lg"
         />
-        {product.servingGrams !== undefined && (
+        {!forBatch && product.servingGrams !== undefined && (
           <button type="button" onClick={() => onGrams(String(product.servingGrams))} className="mt-1 min-h-11 text-sm underline">
             One serving ({product.servingGrams} g)
           </button>
@@ -484,7 +491,7 @@ function Review({
       </div>
 
       <div>
-        <h3 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">What Open Food Facts has</h3>
+        <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-400">What Open Food Facts has</h3>
         <dl className="mt-1 space-y-1 text-sm">
           {SHOWN.map((k) => {
             const v = product.per100g[k];
@@ -495,7 +502,7 @@ function Review({
                 <dt className="capitalize">{name}</dt>
                 <dd>
                   {fmtFigure(v)} {u} per {unit}
-                  {scale !== null && <span className="text-slate-600 dark:text-slate-400"> · {fmtAmount(v * scale)} {u} here</span>}
+                  {scale !== null && <span className="text-slate-600 dark:text-slate-400">, {fmtAmount(v * scale)} {u} here</span>}
                 </dd>
               </div>
             );
@@ -504,13 +511,13 @@ function Review({
       </div>
 
       <div data-testid="scan-gaps">
-        <h3 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">What the app could not find out</h3>
+        <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-400">What the app could not find out</h3>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
           {product.gaps.map((g) => <li key={g}>{g}</li>)}
         </ul>
       </div>
 
-      <div data-testid="scan-dates" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2 text-sm">
+      <div data-testid="scan-dates" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2 text-sm">
         <p>
           These figures come from <strong>Open Food Facts</strong>, a public database that anyone can edit. They were
           copied off a packet by a member of the public, not measured by a laboratory.
@@ -536,7 +543,7 @@ function Review({
       {error !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onConfirm} className={primary}>Check this and log it</button>
+        <button type="button" onClick={onConfirm} className={primary}>{forBatch ? 'Add to the batch' : 'Check this and log it'}</button>
         <button type="button" onClick={onCancel} className={btn}>Cancel</button>
       </div>
     </div>

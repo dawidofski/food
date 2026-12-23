@@ -27,7 +27,7 @@ export default function DayBars({ bars, mark, markWord, say, label }: { bars: Ba
         {bars.map((b, i) => (
           <div key={b.from} className="flex h-full min-w-0 flex-1 items-end justify-center">
             {b.value === undefined
-              ? <span data-status="unknown" className="pb-0.5 text-xs leading-none text-slate-500">·</span>
+              ? <span data-status="unknown" className="pb-0.5 text-xs leading-none text-slate-600 dark:text-slate-400">·</span>
               : <div data-status="value" className={`w-full max-w-6 rounded-t ${i === at ? 'bg-sky-900 dark:bg-sky-300' : 'bg-sky-700 dark:bg-sky-500'}`} style={{ height: `${Math.max(1, (b.value / top) * 100)}%` }} />}
           </div>
         ))}

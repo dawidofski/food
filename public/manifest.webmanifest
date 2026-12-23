@@ -6,8 +6,8 @@
   "scope": "/food/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ffffff",
-  "theme_color": "#0f172a",
+  "background_color": "#EBF0EB",
+  "theme_color": "#271C30",
   "shortcuts": [
     { "name": "Log food", "short_name": "Log", "url": "/food/?do=log", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Scan a barcode", "short_name": "Scan", "url": "/food/?do=scan", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] }

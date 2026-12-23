@@ -60,12 +60,12 @@ export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { day
                   `${sets} set${sets === 1 ? '' : 's'}`,
                   ...(volume > 0 ? [`${fmtAmount(volume)} kg lifted`] : []),
                   ...(energy ? [energy.from === 'recorded' ? `${fmtAmount(energy.kcal)} kcal` : `about ${fmtAmount(energy.kcal)} kcal`] : []),
-                ].join(' · ')}
+                ].join(', ')}
               </span>
             </summary>
             <ul className="space-y-1 pb-2 text-sm">
               {w.exercises.map((x, i) => (
-                <li key={i}><span className="font-medium">{x.title}</span><span className="block text-slate-700 dark:text-slate-300">{x.sets.map(setText).join(' · ')}</span></li>
+                <li key={i}><span className="font-medium">{x.title}</span><span className="block text-slate-700 dark:text-slate-300">{x.sets.map(setText).join('; ')}</span></li>
               ))}
             </ul>
             {energy?.from === 'estimate' && (
@@ -88,7 +88,7 @@ export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { day
               ...(a.steps !== undefined ? [`${fmtAmount(a.steps)} steps`] : []),
               ...(a.kcal !== undefined ? [`${fmtAmount(a.kcal)} kcal`] : []),
               ...(a.avgHr !== undefined ? [`heart rate ${a.avgHr}`] : []),
-            ].join(' · ')}
+            ].join(', ')}
           </span>
         </div>
       ),
@@ -96,9 +96,9 @@ export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { day
   ].sort((a, b) => (a.at < b.at ? -1 : 1));
 
   return (
-    <section aria-labelledby="moved-h" className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2">
-      <h2 id="moved-h" className="pt-1 text-base font-semibold">Workouts and walks</h2>
-      <ul aria-label="Workouts" className="divide-y divide-slate-200 dark:divide-slate-800">
+    <section aria-labelledby="moved-h">
+      <h2 id="moved-h" className="sr-only">Workouts and walks</h2>
+      <ul aria-label="Workouts" className="divide-y border-t border-slate-200 dark:border-slate-800 divide-slate-200 dark:divide-slate-800">
         {rows.map((r, i) => <li key={i}>{r.node}</li>)}
       </ul>
     </section>

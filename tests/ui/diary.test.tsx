@@ -147,7 +147,7 @@ describe('diary', () => {
 
   test('an empty diary renders without NaN', async () => {
     const { container } = render(<Diary deps={realDeps} />);
-    await screen.findByText(/nothing logged/i);
+    expect(await screen.findAllByText('nothing logged')).toHaveLength(7);
     expect(container.textContent).not.toMatch(/NaN|Infinity/);
   });
 });

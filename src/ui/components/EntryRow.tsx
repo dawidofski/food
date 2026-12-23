@@ -28,10 +28,10 @@ export default function EntryRow({
         <p className="truncate text-base">{entry.rawText}</p>
         <p className="text-xs text-slate-600 dark:text-slate-400">
           {time(entry.at, entry.timeUnknown)}
-          {isKnownValue(kcal) && ` · ${Math.round(kcal).toLocaleString('en-US')} kcal`}
-          {entry.items.some((i) => i.source === 'batch') && ' · from a batch'}
+          {isKnownValue(kcal) && `, ${Math.round(kcal).toLocaleString('en-US')} kcal`}
+          {entry.items.some((i) => i.source === 'batch') && ', from a batch'}
           {entry.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
-          {entry.items.some((i) => i.source === 'off') && <OpenFoodFactsBadge />}
+          {entry.items.some((i) => i.source === 'off' || i.scanned) && <OpenFoodFactsBadge part={!entry.items.some((i) => i.source === 'off')} />}
           <CorrectedBadge keys={entry.correctedKeys} />
         </p>
         {entry.coverage.energyKcal === 'partial' && isKnownValue(kcal) && (
@@ -43,7 +43,7 @@ export default function EntryRow({
           type="button"
           onClick={onRelog}
           aria-label={`Log ${entry.rawText} again`}
-          className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
+          className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm"
         >
           Log again
         </button>
@@ -52,7 +52,7 @@ export default function EntryRow({
             type="button"
             onClick={() => onSaveMeal(entry)}
             aria-label={`Save ${entry.rawText} as a meal`}
-            className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-xs"
+            className="min-h-11 rounded-xl border border-slate-500 px-3 text-xs"
           >
             Save as a meal
           </button>

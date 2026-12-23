@@ -24,7 +24,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
   const [typing, setTyping] = useState<string | null>(null);
   const shown = String(Math.round(item.grams * 10) / 10);
   return (
-    <li data-testid="plate-item" className="rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+    <li data-testid="plate-item" className="card">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-base font-semibold">{item.name}</p>
@@ -44,7 +44,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
               aria-pressed={on}
               aria-label={`${c.text} of ${item.name}`}
               onClick={() => { setTyping(null); onGrams(c.n * item.unit.grams); }}
-              className={`min-h-11 flex-1 rounded-lg border text-base ${on ? 'border-slate-900 dark:border-slate-100 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900' : 'border-slate-300 dark:border-slate-700'}`}
+              className={`min-h-11 flex-1 rounded-xl border text-base ${on ? 'border-slate-900 dark:border-slate-100 bg-yolk-400 text-ink' : 'border-slate-500'}`}
             >
               {c.text}
             </button>
@@ -63,7 +63,7 @@ function PlateRow({ item, onGrams, onRemove }: { item: Picked; onGrams: (grams: 
               if (e.target.value.trim() !== '' && Number.isFinite(g) && g > 0 && g <= 5000) onGrams(g);
             }}
             onBlur={() => setTyping(null)}
-            className="min-h-11 w-16 rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-2 text-right text-base"
+            className="min-h-11 w-16 rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-2 text-right text-base"
           />
           g
         </span>}

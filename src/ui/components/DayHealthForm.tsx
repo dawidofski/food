@@ -20,10 +20,10 @@ export const BURN_IMPLAUSIBLY_HIGH_KCAL = 10000;
  */
 const burnTooHigh = `Energy burned needs a number of ${fmtAmount(REPORTED_BURN_CEILING_KCAL)} kcal or less (this app's own working figure). A figure above that is left out of your energy average, so it cannot be kept. Nothing has been changed.`;
 
-const field = 'min-h-12 w-full rounded-lg border-2 border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-3 text-base';
-const btn = 'min-h-12 rounded-lg border-2 border-slate-900 dark:border-slate-100 px-4 text-base font-medium';
+const field = 'min-h-12 w-full rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-3 text-base';
+const btn = 'min-h-12 rounded-xl border-2 border-slate-900 dark:border-slate-100 px-4 text-base font-medium';
 const note = 'mt-1 text-sm text-slate-700 dark:text-slate-300';
-const flagBox = 'mt-2 rounded-lg border-2 border-amber-700 dark:border-amber-400 bg-amber-50 dark:bg-amber-950 p-2 text-sm text-amber-950 dark:text-amber-200';
+const flagBox = 'mt-2 rounded-xl border-2 border-amber-700 dark:border-amber-400 bg-amber-50 dark:bg-amber-950 p-2 text-sm text-amber-950 dark:text-amber-200';
 
 type Flag = { kind: 'low' | 'high'; value: number };
 type FigureKey = 'sleepScore' | 'steps' | 'energyBurnedKcal';
@@ -140,8 +140,8 @@ function Fields({ dayKey, initial, profile, now, onSaved }: { dayKey: string; in
 
   return (
     <details data-testid="day-health">
-      <summary className="min-h-11 cursor-pointer py-2 text-sm text-slate-600 dark:text-slate-400">Correct steps, energy or sleep score by hand</summary>
-      <div className="pb-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm">Correct steps, energy or sleep score by hand</summary>
+      <div className="pb-2">
       <p className={note}>These are your own readings, typed in here or brought in from Samsung Health. Leave a field blank if you do not know it; blank is not zero. A figure you type stays as you typed it. Clear it and save, and the next reading fills it again.</p>
       <form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); run(e.currentTarget, false); }} className="mt-3 space-y-4" noValidate>
         <div>
@@ -176,13 +176,13 @@ function Fields({ dayKey, initial, profile, now, onSaved }: { dayKey: string; in
         {status && <p role="status" className="text-sm text-slate-700 dark:text-slate-300">{status}</p>}
         {flag ? (
           <div className="flex gap-2">
-            <button type="button" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`} onClick={(ev) => run(ev.currentTarget.form!, true)}>
+            <button type="button" className={`${btn} flex-1 bg-yolk-400 text-ink`} onClick={(ev) => run(ev.currentTarget.form!, true)}>
               {`Keep ${fmtAmount(flag.value)} kcal`}
             </button>
             <button type="button" className={`${btn} flex-1`} onClick={() => setFlag(null)}>Change it</button>
           </div>
         ) : (
-          <button type="submit" className={`${btn} w-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save this day’s figures</button>
+          <button type="submit" className={`${btn} w-full bg-yolk-400 text-ink`}>Save this day’s figures</button>
         )}
       </form>
       </div>

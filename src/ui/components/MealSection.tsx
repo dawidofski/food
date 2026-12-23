@@ -3,6 +3,7 @@ import { isKnownValue } from '@/domain/nutrients';
 import type { DayTotals, MealGroup } from '@/domain/totals';
 import type { NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from './CoverageNote';
+import { MEAL_COLOR } from '@/ui/mealColor';
 import { fmtAmount } from './NutrientBar';
 
 const GROUP_LABEL: Record<MealGroup, string> = {
@@ -25,7 +26,7 @@ const SUB_FIGURES: NutrientKey[] = ['proteinG', 'satFatG'];
  * would print it as "at least 0 g", which reads as none at all. `CoverageNote` makes the same exception, for the
  * same reason.
  *
- * The figure is always named. "12 g · 4 g" tells nobody which is protein and which is saturated fat, and when
+ * The figure is always named. "12 g, 4 g" tells nobody which is protein and which is saturated fat, and when
  * only one of the two is known a bare figure says nothing at all.
  */
 function figure(totals: DayTotals, key: NutrientKey, named = true): string | undefined {
@@ -69,23 +70,20 @@ export default function MealSection({
   const empty = totals.entryCount === 0;
 
   return (
-    <section aria-labelledby={`meal-${group}`} data-testid={`meal-${group}`} className="space-y-1">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-300 dark:border-slate-700 pt-3 pb-1">
-        <h3 id={`meal-${group}`} className="text-sm font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-300">
-          {GROUP_LABEL[group]}
-        </h3>
-        <span className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-          {empty ? '—' : (energy ?? '')}
-          {onAdd && (
-            <button type="button" onClick={onAdd} aria-label={`Add to ${GROUP_LABEL[group].toLowerCase()}`} className="-my-1 min-h-11 min-w-11 rounded-full border border-slate-400 dark:border-slate-500 text-xl leading-none">
-              +
-            </button>
-          )}
-        </span>
+    <section aria-labelledby={`meal-${group}`} data-testid={`meal-${group}`} className="py-2">
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: MEAL_COLOR[group], opacity: empty ? 0.35 : 1 }} />
+        <div className="min-w-0 flex-1">
+          <h2 id={`meal-${group}`} className="font-semibold leading-tight">{GROUP_LABEL[group]}</h2>
+          {!empty && subs.length > 0 && <p className="text-xs text-slate-600 dark:text-slate-400">{subs.join(', ')}</p>}
+        </div>
+        <span className={`shrink-0 text-sm tabular-nums ${empty ? 'text-slate-600 dark:text-slate-400' : 'font-semibold'}`}>{empty ? '—' : (energy ?? '')}</span>
+        {onAdd && (
+          <button type="button" onClick={onAdd} aria-label={`Add to ${GROUP_LABEL[group].toLowerCase()}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl leading-none dark:bg-slate-800">
+            +
+          </button>
+        )}
       </div>
-      {!empty && subs.length > 0 && (
-        <p className="text-xs text-slate-600 dark:text-slate-400">{subs.join(' · ')}</p>
-      )}
       {children}
     </section>
   );

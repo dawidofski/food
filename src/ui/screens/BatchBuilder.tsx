@@ -1,5 +1,5 @@
 import { useHoldUpdates } from '@/state/updates';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { readIngredients } from '@/ai/aiFallback';
 import { interpretEntry, readIngredientList } from '@/ai/deepseek';
 import { getApiKey, isAiEnabled } from '@/state/aiSettings';
@@ -7,32 +7,39 @@ import { allBatches, getBatch } from '@/data/db';
 import { datasetLookup } from '@/data/datasetLookup';
 import { loadFoods } from '@/data/foodRepository';
 import {
-  buildBatch, deleteBatch, rebuildBatch, recook, refreshBatches, saveBatch, type BatchInput, type BuildResult,
+  buildBatch, deleteBatch, hasScanned, rebuildBatch, recook, refreshBatches, saveBatch, type BatchInput, type BuildResult,
 } from '@/domain/batches';
+import { offLookup, refreshOffFoods } from '@/data/offCache';
 import { applyCorrection, type Correction } from '@/domain/corrections';
 import { refreshCustomFoods, withCustomFoods } from '@/domain/customFoods';
-import type { FoodLookup } from '@/domain/foodLookup';
+import { combineLookups, type FoodLookup } from '@/domain/foodLookup';
 import { isKnownValue } from '@/domain/nutrients';
-import type { Batch } from '@/types/diary';
+import type { Batch, BatchProduct } from '@/types/diary';
 import type { NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import CoverageNote from '@/ui/components/CoverageNote';
 import { FIGURES_LEAD, PartialFigureNote, figureText, isPartialFigure, partialNoteId, readFigure } from '@/ui/components/figureForm';
+import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
+import ScanBarcode, { defaultScanDeps, type ScanDeps } from './ScanBarcode';
 import { fieldClass } from './FirstRun';
 
-const input = 'min-h-12 w-full rounded-lg border-2 border-slate-400 dark:border-slate-500 px-3 text-base';
+const input = 'min-h-12 w-full rounded-xl border border-slate-500 px-3 text-base';
 const SHOWN: NutrientKey[] = ['energyKcal', 'proteinG', 'fibreG', 'sodiumMg', 'satFatG', 'addedSugarsG'];
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
 export type BatchDeps = { lookup: FoodLookup; loadData: () => Promise<void> };
 
-/** Ingredients resolve against the dataset and the person's own foods, never against other batches. */
+/**
+ * Typed ingredients resolve against the dataset and the person's own foods, never against other batches. A scanned product
+ * is found by its barcode only: it is never searched for by name, so a line typed long ago cannot turn into one.
+ */
 export const defaultBatchDeps: BatchDeps = {
-  lookup: withCustomFoods(datasetLookup),
+  lookup: combineLookups(withCustomFoods(datasetLookup), { search: () => [], get: offLookup.get }),
   loadData: async () => {
     await loadFoods();
     await refreshCustomFoods().catch(() => undefined);
+    await refreshOffFoods().catch(() => undefined);
   },
 };
 
@@ -53,6 +60,8 @@ async function saveEdited(was: Batch | undefined, next: Batch): Promise<void> {
 
 type Props = {
   deps?: BatchDeps;
+  /** Test seam: the camera and the barcode lookup. */
+  scan?: ScanDeps;
   /** Hands "a portion of <name>" to the log, where the warning gate runs as for any entry. */
   onLogPortion?: (text: string) => void;
   /** Changes when a portion may have been eaten, so the counts are read again. */
@@ -60,7 +69,7 @@ type Props = {
 };
 
 /** The fridge list, and the form that makes a batch or edits one. */
-export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, reloadToken = 0 }: Props) {
+export default function BatchBuilder({ deps = defaultBatchDeps, scan = defaultScanDeps, onLogPortion, reloadToken = 0 }: Props) {
   const [batches, setBatches] = useState<Batch[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState<Batch | 'new' | null>(null);
@@ -98,6 +107,7 @@ export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, re
       <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
         <BatchForm
           deps={deps}
+          scan={scan}
           batch={editing === 'new' ? undefined : editing}
           onSaved={() => { setEditing(null); load(); }}
           onCancel={() => setEditing(null)}
@@ -108,21 +118,22 @@ export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, re
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Batches</h1>
+      <h1 className="sr-only">Batches</h1>
       <p className="text-sm text-slate-700 dark:text-slate-300">Cook once, eat for days: enter what went in and how many portions it made.</p>
-      <button type="button" onClick={() => setEditing('new')} className={`${btn} w-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Cook a batch</button>
+      <button type="button" onClick={() => setEditing('new')} className={`${btn} w-full bg-yolk-400 text-ink`}>Cook a batch</button>
       {loadError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">Your batches could not be read.</p>}
       {batches?.length === 0 && <p className="text-sm text-slate-700 dark:text-slate-300">Nothing in the fridge yet.</p>}
-      <ul aria-label="In the fridge">
+      <ul aria-label="In the fridge" className="space-y-3">
         {batches?.map((b) => (
-          <li key={b.id} className="space-y-2 border-b border-slate-200 dark:border-slate-800 py-3">
+          <li key={b.id} className="space-y-3 card">
             <div>
               <p className="text-base font-medium">{b.name}</p>
               <p className="text-sm text-slate-700 dark:text-slate-300">
                 <span data-testid="portions-left">{b.portionsRemaining} of {b.portionCount} portions left</span>
-                {' · '}{kcal(b)} per portion
+                {', '}{kcal(b)} per portion
                 {b.selfReported && <SelfReportedBadge />}
-                {b.totalCookedGrams !== undefined && ` · about ${Math.round(b.totalCookedGrams / b.portionCount)} g each`}
+                {hasScanned(b) && <OpenFoodFactsBadge part />}
+                {b.totalCookedGrams !== undefined && `, about ${Math.round(b.totalCookedGrams / b.portionCount)} g each`}
               </p>
               {b.coverage.energyKcal === 'partial' && isKnownValue(b.nutrientsPerPortion.energyKcal) && (
                 <CoverageNote nutrient="energyKcal" coverage="partial" value={b.nutrientsPerPortion.energyKcal} />
@@ -132,26 +143,26 @@ export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, re
               {onLogPortion && (
                 <button
                   type="button" onClick={() => onLogPortion(`a portion of ${b.name}`)} aria-label={`Log a portion of ${b.name}`}
-                  className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
+                  className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm"
                 >
                   Log a portion
                 </button>
               )}
               <button
                 type="button" onClick={() => void onRecook(b)} aria-label={`Cooked ${b.name} again`}
-                className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
+                className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm"
               >
                 Cooked again
               </button>
               <button
                 type="button" onClick={() => setEditing(b)} aria-label={`Edit ${b.name}`}
-                className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
+                className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm"
               >
                 Edit
               </button>
               <button
                 type="button" onClick={() => setCorrecting(b)} aria-label={`Correct the figures of ${b.name}`}
-                className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm"
+                className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm"
               >
                 Correct the figures
               </button>
@@ -163,10 +174,19 @@ export default function BatchBuilder({ deps = defaultBatchDeps, onLogPortion, re
   );
 }
 
-function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?: Batch | undefined; onSaved: () => void; onCancel: () => void }) {
+const productsOf = (b: Batch | undefined): ProductRow[] => (b?.ingredients ?? []).flatMap((i) => (i.product ? [{ ...i.product, text: String(i.product.grams) }] : []));
+
+/** A product in the form, with its weight as typed. */
+type ProductRow = BatchProduct & { text: string };
+
+function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; scan: ScanDeps; batch?: Batch | undefined; onSaved: () => void; onCancel: () => void }) {
   useHoldUpdates(true); // mounted only while the form is open
   const [name, setName] = useState(batch?.name ?? '');
-  const [lines, setLines] = useState(batch?.ingredients.map((i) => i.text).join('\n') ?? '');
+  const [lines, setLines] = useState(batch?.ingredients.filter((i) => !i.product).map((i) => i.text).join('\n') ?? '');
+  const [products, setProducts] = useState<ProductRow[]>(() => productsOf(batch));
+  const [scanning, setScanning] = useState(false);
+  /** Why a product added by barcode could not be found again. */
+  const [lookup, setLookup] = useState<string | null>(null);
   const [portions, setPortions] = useState(batch ? String(batch.portionCount) : '4');
   const [cooked, setCooked] = useState(batch?.totalCookedGrams !== undefined ? String(batch.totalCookedGrams) : '');
   const [result, setResult] = useState<BuildResult | null>(null);
@@ -174,8 +194,10 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  /** Counts the edits, so figures still being worked out when something changes are not shown for it. */
+  const edits = useRef(0);
   // Any edit makes the worked-out figures stale, so they are cleared rather than left to be saved by mistake.
-  const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setResult(null); };
+  const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setResult(null); edits.current += 1; };
 
   function readInput(): BatchInput | null {
     const count = Number(portions.trim());
@@ -185,8 +207,17 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
       setError('The cooked weight must be a number of grams, or left empty.');
       return null;
     }
+    const weighed: BatchProduct[] = [];
+    for (const p of products) {
+      const g = Number(p.text.trim().replace(',', '.'));
+      if (!(Number.isFinite(g) && g > 0)) {
+        setError(`Say how many grams of ${p.name} go in.`);
+        return null;
+      }
+      weighed.push({ barcode: p.barcode, name: p.name, grams: g });
+    }
     return {
-      name, portionCount: count, totalCookedGrams: grams,
+      name, products: weighed, portionCount: count, totalCookedGrams: grams,
       ingredientLines: lines.split('\n').map((l) => l.trim()).filter((l) => l !== ''),
     };
   }
@@ -196,9 +227,21 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
     const body = readInput();
     if (!body) return;
     setBusy(true);
+    setLookup(null);
+    const at = edits.current;
     try {
       await deps.loadData();
-      setResult(batch ? rebuildBatch(batch, body, deps.lookup) : buildBatch(body, deps.lookup));
+      // After a restored backup the product itself is not on this phone yet, only its barcode. Asked for again, once.
+      let why: string | null = null;
+      for (const p of body.products ?? []) {
+        if (deps.lookup.get('off', p.barcode)) continue;
+        const r = await scan.find(p.barcode).catch(() => undefined);
+        if (r?.kind !== 'found') why = r?.kind === 'not-found' || r?.kind === 'unusable' ? 'gone' : 'offline';
+      }
+      if (at === edits.current) {
+        setLookup(why);
+        setResult(batch ? rebuildBatch(batch, body, deps.lookup) : buildBatch(body, deps.lookup));
+      }
     } catch (e) {
       setResult(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -223,13 +266,48 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
   const missing = result?.needsHelp ?? [];
   const resolvedCount = b ? b.ingredients.filter((i) => i.refs.length > 0).length : 0;
 
+  // Beside the form, not inside it: the scanner has a form of its own. This one is only hidden, so all that is filled in stays.
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void onWorkOut(); }} className="space-y-4" aria-label={batch ? 'Edit batch' : 'New batch'}>
+    <>
+    {scanning && (
+      <ScanBarcode
+        deps={scan}
+        forBatch
+        onClose={() => setScanning(false)}
+        onEnterManually={() => setScanning(false)}
+        onLog={(food, grams) => {
+          touch(setProducts)([...products, { barcode: food.id, name: food.name, grams, text: String(grams) }]);
+          setScanning(false);
+        }}
+      />
+    )}
+    <form hidden={scanning} onSubmit={(e) => { e.preventDefault(); void onWorkOut(); }} className="space-y-4" aria-label={batch ? 'Edit batch' : 'New batch'}>
       <h2 className="text-lg font-semibold">{batch ? 'Edit batch' : 'Cook a batch'}</h2>
       <label className="block text-sm">
         Name
         <input type="text" value={name} onChange={(e) => touch(setName)(e.target.value)} autoComplete="off" className={input} />
       </label>
+      <div className="space-y-2">
+        <button type="button" onClick={() => setScanning(true)} className={`${btn} w-full`}>Add by barcode or its number</button>
+        {products.length > 0 && (
+          <ul aria-label="Added by barcode" className="space-y-3 card">
+            {products.map((p, i) => (
+              <li key={`${p.barcode}-${i}`} className="space-y-1">
+                <span className="block text-sm font-medium">{p.name}</span>
+                <span className="flex items-center gap-2">
+                  <input
+                    type="text" inputMode="decimal" value={p.text} aria-label={`Grams of ${p.name}`}
+                    onChange={(e) => touch(setProducts)(products.map((x, n) => (n === i ? { ...x, text: e.target.value } : x)))}
+                    className="min-h-12 w-24 rounded-xl border border-slate-500 px-3 text-base"
+                  />
+                  <span className="flex-1">g</span>
+                  <button type="button" onClick={() => touch(setProducts)(products.filter((_, n) => n !== i))} aria-label={`Remove ${p.name}`} className="min-h-12 px-2 text-sm underline">Remove</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <label className="block text-sm">
         Ingredients, one per line or separated by commas
         <textarea
@@ -242,10 +320,12 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
         the person reading that screen, and by the time they find out the figures are already gone. There is no
         marker on a batch saying which figures were typed, so this is said every time rather than guessed at.
       */}
-      <p className="text-sm text-slate-700 dark:text-slate-300">
-        Changing these works the figures out again from the ingredients, and replaces anything you typed by hand
-        on the figures screen. Portions you already logged keep the numbers they had.
-      </p>
+      {batch && (
+        <p className="text-sm text-slate-700 dark:text-slate-300">
+          Changing these works the figures out again from the ingredients, and replaces anything you typed by hand
+          on the figures screen. Portions you already logged keep the numbers they had.
+        </p>
+      )}
 
       <RecipeReader
         onLines={(read) => touch(setLines)((lines.trim() === '' ? '' : `${lines.trim()}\n`) + read.join('\n'))}
@@ -267,10 +347,10 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
       </p>
 
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-      <button type="submit" disabled={busy} className={`${btn} w-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Work out the portions</button>
+      <button type="submit" disabled={busy} className={`${btn} w-full bg-yolk-400 text-ink`}>Work out the portions</button>
 
       {b && result && (
-        <section aria-label="Result" className="space-y-3 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+        <section aria-label="Result" className="space-y-3 card">
           <p className="text-base" data-testid="per-portion">
             Each portion: {kcal(b)}
             {b.coverage.energyKcal === 'partial' && isKnownValue(b.nutrientsPerPortion.energyKcal) ? ' (at least)' : ''}
@@ -284,7 +364,7 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
           ))}
 
           {result.cookedWeightNotes.map((n) => (
-            <p key={n.ingredient} data-testid="cooked-weight-note" role="note" className="rounded-lg border-2 border-amber-600 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2 text-sm text-amber-950 dark:text-amber-200">
+            <p key={n.ingredient} data-testid="cooked-weight-note" role="note" className="rounded-xl border-2 border-amber-600 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2 text-sm text-amber-950 dark:text-amber-200">
               <strong>{n.ingredient}</strong> was read as {Math.round(n.grams)} g of <em>cooked</em> food ({n.foodName}). The
               database has no dry pasta or rice. If you weighed it dry, the energy is about twice what is shown here, and that
               error is spread across every portion. To correct it, enter the cooked weight instead.
@@ -292,7 +372,7 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
           ))}
 
           {missing.length > 0 && (
-            <div role="alert" data-testid="unresolved" className="space-y-1 rounded-lg border-2 border-red-700 dark:border-red-400 p-2 text-sm">
+            <div role="alert" data-testid="unresolved" className="space-y-1 rounded-xl border-2 border-red-700 dark:border-red-400 p-2 text-sm">
               <p className="font-semibold">
                 {missing.length === 1 ? 'This ingredient' : 'These ingredients'} could not be found, so {missing.length === 1 ? 'it is' : 'they are'} not in the total:
               </p>
@@ -303,13 +383,20 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
                 Change the wording above and work it out again, or save anyway knowing every figure is then a minimum. You can
                 also add the food under My foods and come back.
               </p>
+              {b.ingredients.some((i) => i.product && i.refs.length === 0) && (
+                <p>
+                  {lookup === 'gone'
+                    ? 'Open Food Facts no longer has usable figures for a product added by barcode. Remove it and type it as an ingredient instead.'
+                    : 'A product added by barcode is not on this phone and could not be looked up. Connect to the internet and work it out again.'}
+                </p>
+              )}
             </div>
           )}
 
           {resolvedCount === 0 ? (
             <p className="text-sm text-red-800 dark:text-red-300">Nothing could be found, so there is nothing to save yet.</p>
           ) : (
-            <button type="button" disabled={busy} onClick={() => void onSave()} className={`${btn} w-full ${missing.length > 0 ? 'text-red-800 dark:text-red-300' : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'}`}>
+            <button type="button" disabled={busy} onClick={() => void onSave()} className={`${btn} w-full ${missing.length > 0 ? 'text-red-800 dark:text-red-300' : 'bg-yolk-400 text-ink'}`}>
               {missing.length > 0 ? 'Save anyway, without those ingredients' : 'Save batch'}
             </button>
           )}
@@ -342,6 +429,7 @@ function BatchForm({ deps, batch, onSaved, onCancel }: { deps: BatchDeps; batch?
         </div>
       )}
     </form>
+    </>
   );
 }
 
@@ -410,7 +498,7 @@ function BatchFigures({ batch, onSaved, onCancel }: { batch: Batch; onSaved: () 
       </p>
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save figures</button>
+        <button type="submit" disabled={busy} className={`${btn} flex-1 bg-yolk-400 text-ink`}>Save figures</button>
         <button type="button" onClick={onCancel} className={`${btn} flex-1`}>Discard</button>
       </div>
     </form>
@@ -476,7 +564,7 @@ function RecipeReader({ onLines }: { onLines: (lines: string[]) => void }) {
   }
 
   return (
-    <div className="space-y-2 rounded-lg border border-slate-300 dark:border-slate-700 p-3">
+    <div className="space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
       <label className="block text-sm">
         Paste or type the recipe
         <textarea
@@ -484,7 +572,7 @@ function RecipeReader({ onLines }: { onLines: (lines: string[]) => void }) {
           onChange={(e) => setText(e.target.value)}
           rows={4}
           placeholder="lasagna with 500g beef, 400g pasta, 2 jars of tomato sauce"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
+          className="mt-1 w-full rounded-xl border border-slate-500 bg-white dark:bg-slate-900 px-3 py-2"
         />
       </label>
       <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -493,10 +581,10 @@ function RecipeReader({ onLines }: { onLines: (lines: string[]) => void }) {
         lines land in the box above for you to check and change.
       </p>
       <div className="flex gap-2">
-        <button type="button" onClick={read} disabled={busy || text.trim() === ''} className="min-h-11 flex-1 rounded-lg border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold disabled:opacity-50">
+        <button type="button" onClick={read} disabled={busy || text.trim() === ''} className="min-h-11 flex-1 rounded-xl border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold disabled:opacity-50">
           {busy ? 'Reading…' : 'Read it'}
         </button>
-        <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-sm">
+        <button type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm">
           Cancel
         </button>
       </div>

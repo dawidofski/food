@@ -51,6 +51,8 @@ export function applyTheme(pref: ThemePref = getThemePref()): void {
   const el = document.documentElement;
   el.classList.toggle('dark', dark);
   el.style.colorScheme = dark ? 'dark' : 'light';
+  // The phone's own bar above the app takes the colour of the page behind it.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1B1322' : '#EBF0EB');
 }
 
 /** Re-applies the theme whenever the device flips between light and dark. Returns the unsubscribe. */

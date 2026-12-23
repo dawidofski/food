@@ -104,7 +104,7 @@ export function PhotoReader<T>({ read, onRead, button, explains, unreadable }: {
         type="button"
         disabled={busy}
         onClick={() => input.current?.click()}
-        className="min-h-12 w-full rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left text-sm disabled:opacity-50"
+        className="min-h-12 w-full rounded-xl border border-slate-500 px-4 text-left text-sm disabled:opacity-50"
       >
         {busy ? 'Reading the label…' : button}
       </button>

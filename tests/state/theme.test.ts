@@ -128,6 +128,22 @@ describe('no flash of the wrong theme', () => {
     expect(document.documentElement.style.colorScheme).toBe(expected ? 'dark' : 'light');
   });
 
+  test('the bar of the phone takes the colour of the page, in the script and after a change', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
+    stubSystem(true);
+    new Function(script)();
+    const dark = meta.content;
+    applyTheme('light');
+    const light = meta.content;
+    expect(dark).not.toBe(light);
+    applyTheme('dark');
+    expect(meta.content).toBe(dark);
+    expect(html).toContain(`content="${light}"`);
+    meta.remove();
+  });
+
   test('the script survives blocked storage', () => {
     stubSystem(true);
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {

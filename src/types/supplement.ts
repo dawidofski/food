@@ -18,8 +18,10 @@ export type Supplement = {
   amounts: Amounts;
   /** How many units at a time. */
   usual: number;
-  /** Taken once every so many days. Absent means every day. */
+  /** Taken once every so many days. Absent means every day, unless `weekdays` says otherwise. */
   everyDays?: number;
+  /** Taken on these days of every week, 1 for Monday to 7 for Sunday. Never together with `everyDays`. */
+  weekdays?: number[];
   /** False once the person has stopped taking it. */
   active: boolean;
   addedAt: string;
@@ -39,6 +41,6 @@ export type SupplementDose = {
   units: number;
   /** For one unit. */
   amounts: Amounts;
-  /** How many days it was meant to last, when that was more than one. */
+  /** How many days it was meant to last, when that was more than one. Two set days a week make it 3.5. */
   everyDays?: number;
 };

@@ -22,6 +22,8 @@ export type FoodRef = {
   fped?: { vegCupEq: number; fruitCupEq: number; wholeGrainOzEq: number };
   /** Snapshotted at commit for batch portions whose ingredients included a custom food. */
   selfReported?: boolean;
+  /** Snapshotted at commit for batch portions with a product in them that was read from Open Food Facts. */
+  scanned?: boolean;
 };
 
 export type Resolution = {
@@ -102,10 +104,13 @@ export type CustomFood = {
   synonyms: string[];
 };
 
+/** A product put into a batch by its barcode, at a weight the person gave. Taken by its barcode, never by its name. */
+export type BatchProduct = { barcode: string; name: string; grams: number };
+
 export type Batch = {
   id: string;
   name: string;
-  ingredients: { text: string; refs: FoodRef[] }[];
+  ingredients: { text: string; refs: FoodRef[]; product?: BatchProduct }[];
   portionCount: number;
   /** Labelling only. Never used to rescale nutrients. */
   totalCookedGrams?: number;

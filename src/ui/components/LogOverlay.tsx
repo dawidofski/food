@@ -157,7 +157,7 @@ export default function LogOverlay({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-white dark:bg-slate-950">
+    <div className="fixed inset-0 z-40 flex flex-col bg-enamel dark:bg-slate-950">
       <div
         ref={panel}
         role="dialog"
@@ -175,13 +175,13 @@ export default function LogOverlay({
 
         {confirming && (
           <div role="alertdialog" aria-label="Leave without logging this?" className="mx-auto w-full max-w-xl px-4">
-            <div className="rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+            <div className="card">
               <p className="text-base">Leave without logging this? What you have typed here will be lost.</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" onClick={() => setConfirming(false)} className="min-h-11 flex-1 rounded-lg border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold">
+                <button type="button" onClick={() => setConfirming(false)} className="min-h-11 flex-1 rounded-xl border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold">
                   Keep it
                 </button>
-                <button type="button" onClick={leave} className="min-h-11 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-sm">
+                <button type="button" onClick={leave} className="min-h-11 flex-1 rounded-xl border border-slate-500 px-3 text-sm">
                   Discard it
                 </button>
               </div>

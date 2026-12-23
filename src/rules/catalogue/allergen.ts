@@ -95,7 +95,7 @@ type Hit = { food: FoodIdentity; tags: string[] };
  * a check that could not be made is reported, never left to look like a clean result.
  */
 function scannedFoods(ctx: Context): FoodIdentity[] {
-  return ctx.foods.filter((f) => f.source === 'off');
+  return ctx.foods.filter((f) => f.source === 'off' || f.scanned === true);
 }
 
 function hits(ctx: Context): Hit[] {
@@ -129,7 +129,7 @@ export const allergenRule: Rule = {
     const scanned = scannedFoods(ctx);
     if (scanned.length > 0) {
       parts.push(
-        `could not fully check ${scanned.map((f) => f.name).join(', ')}: the allergen list for a scanned product comes from Open Food Facts, where anyone can edit it and where products that do contain an allergen often list none. Read the packet yourself before you eat it.`,
+        `could not fully check ${scanned.map((f) => (f.scanned ? `${f.name} (a scanned product went into it)` : f.name)).join(', ')}: the allergen list for a scanned product comes from Open Food Facts, where anyone can edit it and where products that do contain an allergen often list none. Read the packet yourself before you eat it.`,
       );
     }
     return parts.length === 0 ? null : parts.map((p) => `rule "allergen-flagged" ${p}`).join(' ');

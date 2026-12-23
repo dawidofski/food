@@ -50,6 +50,8 @@ export type FoodIdentity = {
   /** Indicative tags from the build pipeline (or set by the user on a custom food). An absent tag is NOT "allergen-free". */
   allergens: string[];
   source: FoodSource;
+  /** A batch with a scanned product in it: part of its allergen list came from Open Food Facts. */
+  scanned?: boolean;
 };
 
 export type Context = {

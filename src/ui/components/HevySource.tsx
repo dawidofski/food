@@ -3,7 +3,7 @@ import { maskKey } from '@/state/aiSettings';
 import { clearHevyKey, getHevyKey, hevyProblem, lastHevySync, setHevyKey } from '@/state/hevyKey';
 import { addHevyFile, syncHevy, testHevyKey } from '@/state/hevySync';
 
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-sm disabled:opacity-50';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-sm disabled:opacity-50';
 const words = (e: unknown): string => (e instanceof Error ? e.message : 'That did not work. Nothing has been changed.');
 const workouts = (n: number): string => `${n} workout${n === 1 ? '' : 's'}`;
 
@@ -72,7 +72,7 @@ export default function HevySource({ onChanged }: { onChanged: () => void }) {
   };
 
   return (
-    <section aria-labelledby="hevy-h" className="space-y-3 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+    <section aria-labelledby="hevy-h" className="space-y-3 card">
       <h3 id="hevy-h" className="text-base font-semibold">Hevy workouts</h3>
       {key === null ? (
         <form onSubmit={save} className="space-y-2">
@@ -82,7 +82,7 @@ export default function HevySource({ onChanged }: { onChanged: () => void }) {
           </p>
           <label htmlFor="hevy-key" className="block text-sm font-medium">Hevy API key</label>
           <div className="flex gap-2">
-            <input id="hevy-key" type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-12 min-w-0 flex-1 rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-3" />
+            <input id="hevy-key" type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-3" />
             <button type="submit" disabled={busy || draft.trim() === ''} className={btn}>Connect</button>
           </div>
           <button type="button" disabled={busy || draft.trim() === ''} onClick={() => void test(draft)} className={btn}>Test the key</button>

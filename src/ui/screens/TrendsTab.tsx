@@ -10,25 +10,24 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'history', label: 'Warnings' },
 ];
 
-/** The views that look back. The tab is called Trends, so none of them is. */
-export default function TrendsTab({ reloadToken = 0 }: { reloadToken?: number }) {
+/** What the person is working towards and how the last days went. The tab is called Goals and trends, so none of its views is. */
+export default function TrendsTab({ reloadToken = 0, onConnect }: { reloadToken?: number; /** Opens Settings, where Hevy and Samsung Health are connected. */ onConnect?: () => void }) {
   const [view, setView] = useState<View>('overview');
   return (
     <>
-      <div role="group" aria-label="Trends views" className="mx-auto grid w-full max-w-xl grid-cols-3 gap-1 px-4 pt-4">
+      <div className="mx-auto w-full max-w-xl px-4 pt-4"><div role="group" aria-label="Trends views" className="segments">
         {VIEWS.map((v) => (
           <button
             key={v.id}
             type="button"
             aria-pressed={view === v.id}
             onClick={() => setView(v.id)}
-            className={`min-h-12 rounded-lg border px-1 text-sm ${view === v.id ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800 font-semibold' : 'border-slate-300 dark:border-slate-700'}`}
           >
             {v.label}
           </button>
         ))}
-      </div>
-      {view === 'overview' && <Overview reloadToken={reloadToken} onWeight={() => setView('weight')} />}
+      </div></div>
+      {view === 'overview' && <Overview reloadToken={reloadToken} onWeight={() => setView('weight')} {...(onConnect ? { onConnect } : {})} />}
       {view === 'weight' && <WeightView />}
       {view === 'history' && <BehaviourHistory />}
     </>

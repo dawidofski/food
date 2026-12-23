@@ -8,7 +8,7 @@ import { PhotoReader } from '@/ui/components/LabelPhoto';
 import SupplementForm, { type Draft } from '@/ui/components/SupplementForm';
 import ScanBarcode, { defaultScanDeps, type ScanDeps } from '@/ui/screens/ScanBarcode';
 
-const btn = 'min-h-12 w-full rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left text-base';
+const btn = 'min-h-12 w-full rounded-xl border border-slate-500 px-4 text-left text-base';
 const CHECK = 'These are the amounts HSN printed when this list was made. Compare them with your packet: recipes change.';
 
 // Looked up without being kept: a supplement must not turn up later as a food to log.
@@ -39,7 +39,7 @@ export default function AddSupplement({ mine, deps = scanDeps, onSaved, onExisti
   }
   if (step.at === 'form') {
     return (
-      <section aria-labelledby="sp-check" className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+      <section aria-labelledby="sp-check" className="space-y-3 card">
         <h2 id="sp-check" className="text-lg font-semibold">Check and save</h2>
         <SupplementForm draft={step.draft} {...(step.note ? { note: step.note } : {})} onSaved={onSaved} onCancel={() => setStep({ at: 'start' })} />
       </section>
@@ -60,14 +60,14 @@ export default function AddSupplement({ mine, deps = scanDeps, onSaved, onExisti
     </>
   );
   return (
-    <section aria-labelledby="sp-new" className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+    <section aria-labelledby="sp-new" className="space-y-3 card">
       <div className="flex items-center justify-between">
         <h2 id="sp-new" className="text-lg font-semibold">{step.at === 'pick' && barcode ? 'Which one is it?' : 'Add a supplement'}</h2>
         <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm underline">Close</button>
       </div>
       {step.at === 'start' && (
         <>
-          <button type="button" onClick={() => setStep({ at: 'scan' })} className="min-h-12 w-full rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-base font-medium text-white dark:text-slate-900">Scan the barcode</button>
+          <button type="button" onClick={() => setStep({ at: 'scan' })} className="min-h-12 w-full rounded-xl bg-yolk-400 px-4 text-base font-medium text-ink">Scan the barcode</button>
           <HsnPicker onPick={(p) => setStep({ at: 'form', draft: fromHsn(p), note: CHECK })} />
           {other}
         </>
@@ -92,7 +92,7 @@ function HsnPicker({ suggest, onPick }: { suggest?: string; onPick: (p: HsnProdu
   return (
     <div className="space-y-2">
       <label htmlFor="hsn-q" className="block text-sm font-medium">Find an HSN product</label>
-      <input id="hsn-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="magnesium, omega 3, D3 4000…" className="min-h-12 w-full rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-3 text-base" />
+      <input id="hsn-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="magnesium, omega 3, D3 4000…" className="min-h-12 w-full rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-3 text-base" />
       {list.length > 0 && (
         <ul aria-label="HSN products" className="max-h-72 space-y-1 overflow-y-auto">
           {list.map((p) => <li key={p.name}><button type="button" onClick={() => onPick(p)} className={btn}>{p.name}</button></li>)}

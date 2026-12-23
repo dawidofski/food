@@ -20,7 +20,7 @@ import { fieldClass } from './FirstRun';
 
 const LEVEL_WORD: Record<Level, string> = { INFO: 'info', MODERATE: 'moderate', HIGH: 'high', CRITICAL: 'critical' };
 const SHOWN: NutrientKey[] = ['energyKcal', 'proteinG', 'fibreG', 'sodiumMg', 'satFatG', 'addedSugarsG'];
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
 /** The day and time of an entry, or the day alone when its time was never known. */
 const whenText = ({ at, timeUnknown }: DiaryEntry): string => {
@@ -188,6 +188,7 @@ export default function EntryDetail({
             {i.source !== 'batch' && Number.isFinite(i.grams) && ` — ${fmtAmount(i.grams)} g`}
             {i.source === 'batch' && <span className="ml-1 text-sm text-slate-700 dark:text-slate-300">(portion from a batch)</span>}
             {(i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
+            {i.scanned && <OpenFoodFactsBadge part />}
             {i.source === 'off' && <OpenFoodFactsBadge {...(offProductMeta(i.foodId)?.lastModified !== undefined ? { lastModified: offProductMeta(i.foodId)!.lastModified! } : {})} />}
           </li>
         ))}
@@ -214,7 +215,7 @@ export default function EntryDetail({
         })}
       </dl>
 
-      <section aria-label="Warnings shown" className="space-y-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3">
+      <section aria-label="Warnings shown" className="space-y-1 card">
         <h3 className="text-sm font-semibold">Shown when you logged this</h3>
         {entry.warningsShown.length === 0 ? (
           <p className="text-sm">No warnings were shown for this entry.</p>
@@ -260,7 +261,7 @@ export default function EntryDetail({
           {amountError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{amountError}</p>}
           {flow.error && !gateOpen && <p role="alert" className="text-sm">{flow.error}</p>}
           <div className="flex gap-2">
-            <button type="submit" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save amounts</button>
+            <button type="submit" className={`${btn} flex-1 bg-yolk-400 text-ink`}>Save amounts</button>
             <button type="button" className={`${btn} flex-1`} onClick={() => { flow.edit(); setAmountError(null); setMode('view'); }}>Discard</button>
           </div>
         </form>
@@ -291,7 +292,7 @@ export default function EntryDetail({
           {figureError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{figureError}</p>}
           {flow.error && !gateOpen && <p role="alert" className="text-sm text-slate-900 dark:text-slate-100">{flow.error}</p>}
           <div className="flex gap-2">
-            <button type="submit" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save figures</button>
+            <button type="submit" className={`${btn} flex-1 bg-yolk-400 text-ink`}>Save figures</button>
             <button
               type="button"
               className={`${btn} flex-1`}
@@ -312,7 +313,7 @@ export default function EntryDetail({
             value={text}
             onChange={(e) => setText(e.target.value)}
             autoComplete="off"
-            className="min-h-14 w-full rounded-xl border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
+            className="min-h-14 w-full rounded-xl border border-slate-500 px-3 text-lg"
           />
           {correctedNames(entry.correctedKeys).length > 0 && (
             <p data-testid="edit-loses-figures" role="alert" className="text-sm font-semibold">
@@ -332,7 +333,7 @@ export default function EntryDetail({
             </p>
           )}
           <div className="flex gap-2">
-            <button type="submit" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save correction</button>
+            <button type="submit" className={`${btn} flex-1 bg-yolk-400 text-ink`}>Save correction</button>
             <button
               type="button"
               className={`${btn} flex-1`}
@@ -345,13 +346,13 @@ export default function EntryDetail({
       )}
 
       {mode === 'confirmDelete' && (
-        <div role="group" aria-label="Confirm delete" className="space-y-2 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+        <div role="group" aria-label="Confirm delete" className="space-y-2 card">
           <p className="text-base">{removalText(entry, isToday)}</p>
           <p className="text-sm text-slate-700 dark:text-slate-300">
             It stays in your history marked as deleted, but no longer counts toward any total or weekly count.
           </p>
           <div className="flex gap-2">
-            <button type="button" className={`${btn} flex-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`} onClick={() => void confirmDelete()}>Yes, delete it</button>
+            <button type="button" className={`${btn} flex-1 bg-yolk-400 text-ink`} onClick={() => void confirmDelete()}>Yes, delete it</button>
             <button type="button" className={`${btn} flex-1`} onClick={() => setMode('view')}>Keep it</button>
           </div>
         </div>

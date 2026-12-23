@@ -234,6 +234,13 @@ function batch(v: unknown, i: number): Batch {
     const io = obj(ing, `${w} ingredient ${j + 1}`);
     str(io.text, `${w} ingredient ${j + 1} text`);
     refs(io.refs, `${w} ingredient ${j + 1} refs`);
+    if (io.product !== undefined) {
+      const po = obj(io.product, `${w} ingredient ${j + 1} product`);
+      // Looked up again by this number when the batch is edited, so it has to be one.
+      if (!/^\d{8,14}$/.test(str(po.barcode, `${w} ingredient ${j + 1} barcode`))) fail(`${w} ingredient ${j + 1} barcode`, 'must be 8 to 14 digits');
+      str(po.name, `${w} ingredient ${j + 1} product name`);
+      if (num(po.grams, `${w} ingredient ${j + 1} grams`) <= 0) fail(`${w} ingredient ${j + 1} grams`, 'must be more than 0');
+    }
   });
   num(o.portionCount, `${w} portion count`);
   num(o.portionsRemaining, `${w} portions remaining`);
@@ -322,6 +329,11 @@ function supplement(v: unknown, i: number): Supplement {
   numberMap(o.amounts, `${w} amounts`);
   num(o.usual, `${w} usual amount`);
   if (o.everyDays !== undefined && num(o.everyDays, `${w} days between`) < 1) fail(`${w} days between`, 'must be 1 or more');
+  if (o.weekdays !== undefined) {
+    const days = arr(o.weekdays, `${w} days of the week`);
+    if (days.length === 0 || !days.every((d) => Number.isInteger(d) && (d as number) >= 1 && (d as number) <= 7) || new Set(days).size !== days.length) fail(`${w} days of the week`, 'must be days from 1 to 7, each once');
+    if (o.everyDays !== undefined) fail(`${w} days of the week`, 'cannot go with days between');
+  }
   bool(o.active, `${w} active`);
   time(o.addedAt, `${w} time`);
   for (const k of ['brand', 'barcode']) if (o[k] !== undefined) str(o[k], `${w} ${k}`);

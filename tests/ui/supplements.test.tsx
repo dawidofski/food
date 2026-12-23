@@ -237,3 +237,22 @@ describe('the overview', () => {
     expect(localDayKey(new Date())).toBe(back(0));
   });
 });
+
+test('a supplement can be set to Mondays and Tuesdays, or once a week', async () => {
+  render(<Supplements />);
+  await screen.findByRole('button', { name: 'Add a supplement' });
+  await press('Add a supplement');
+  await press('Type it from the label');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'D3' } });
+  fireEvent.change(screen.getByLabelText('How often'), { target: { value: 'weekdays' } });
+  await press(/save/i);
+  expect(await allSupplements()).toEqual([]);
+  await press('Monday');
+  await press('Tuesday');
+  fireEvent.change(screen.getByLabelText('Add a nutrient'), { target: { value: 'vitaminDUg' } });
+  fireEvent.change(screen.getByLabelText(/vitamin D/i, { selector: 'input' }), { target: { value: '25' } });
+  await press(/save/i);
+  await waitFor(async () => expect((await allSupplements())[0]).toMatchObject({ name: 'D3', weekdays: [1, 2] }));
+  expect((await allSupplements())[0]!.everyDays).toBeUndefined();
+  expect(await screen.findByText(/on Monday and Tuesday/)).toBeInTheDocument();
+});

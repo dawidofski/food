@@ -60,6 +60,8 @@ describe('the Food page', () => {
 
   test('gives both tab controls a thumb-sized target', () => {
     render(<Food onLogPortion={() => undefined} />);
-    for (const b of views().getAllByRole('button')) expect(b.className).toMatch(/min-h-1[2-9]/);
+    // The size comes from the switcher's own class, which gives each of its buttons min-h-11 (44 px).
+    expect(screen.getByRole('group', { name: 'Food views' })).toHaveClass('segments');
+    expect(views().getAllByRole('button')).toHaveLength(3);
   });
 });

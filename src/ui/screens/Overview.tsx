@@ -8,6 +8,7 @@ import { needsFoods, usualFood } from '@/domain/foodIntake';
 import { hasFoodData } from '@/domain/foodSources';
 import { countsTowards, doseTotals, INTAKE_ORDER, intakeGuide, isOverLimit, type FoodIntakeKey } from '@/domain/intake';
 import { averageFood, averageHealth, bars, byDay, habits, mealRows, movement, PERIODS, periodKeys, topSources, weekendSplit, weightChange, wellLogged, type Average, type PeriodDays } from '@/domain/overview';
+import { workoutWeeks } from '@/domain/progress';
 import { directionOf } from '@/domain/targetDirection';
 import { computeTargets, currentWeightKg } from '@/domain/targets';
 import { dayTotals, type MealGroup } from '@/domain/totals';
@@ -20,13 +21,16 @@ import type { Profile } from '@/types/profile';
 import type { IntakeKey, SupplementDose } from '@/types/supplement';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import DayBars from '@/ui/components/DayBars';
+import GoalsCard from '@/ui/components/GoalsCard';
 import IntakeRow, { IntakeLegend } from '@/ui/components/IntakeRow';
 import { fmtAmount } from '@/ui/components/NutrientBar';
+import Training from '@/ui/components/Training';
 import { hoursText } from '@/ui/format';
 import { intakeName } from '@/ui/intakeText';
+import { MEAL_COLOR } from '@/ui/mealColor';
 
 const LONGEST = Math.max(...PERIODS);
-const card = 'space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 p-3';
+const card = 'space-y-2 card';
 const muted = 'text-xs text-slate-600 dark:text-slate-400';
 const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -53,13 +57,15 @@ const cap = (s: string): string => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 const MEAL: Record<MealGroup, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snacks', earlier: 'No meal chosen' };
 
 /** How the last days went: food, vitamins, habits, movement and sleep over a chosen stretch, against the stretch before it. */
-export default function Overview({ now = () => new Date(), reloadToken = 0, onWeight }: { now?: () => Date; reloadToken?: number; /** Opens the weight page. */ onWeight?: () => void }) {
+export default function Overview({ now = () => new Date(), reloadToken = 0, onWeight, onConnect }: { now?: () => Date; reloadToken?: number; /** Opens the weight page. */ onWeight?: () => void; /** Opens Settings, where Hevy and Samsung Health are connected. */ onConnect?: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [days, setDays] = useState<PeriodDays>(7);
   const [metric, setMetric] = useState<MetricId>('energyKcal');
   const [allNutrients, setAllNutrients] = useState(false);
   const [foodsIn, setFoodsIn] = useState(0);
+  /** Bumped when a goal changes, so the figures measured against it follow. */
+  const [, setGoalsSet] = useState(0);
   const at = now();
   const todayKey = localDayKey(at);
 
@@ -123,10 +129,14 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
 
   const frame = (body: ReactNode) => (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Overview</h1>
-      <div role="group" aria-label="Period" className="grid grid-cols-3 gap-1">
+      <h1 className="sr-only">Overview</h1>
+      {data && v && (
+        <GoalsCard profile={data.profile} entries={data.entries} health={data.health} workouts={data.workouts} targets={v.targets} now={at} onChanged={() => setGoalsSet((n) => n + 1)} {...(onWeight ? { onWeight } : {})} {...(onConnect ? { onConnect } : {})} />
+      )}
+      <h2 className="pt-2 text-lg font-bold">How it has been going</h2>
+      <div role="group" aria-label="Period" className="segments">
         {PERIODS.map((p) => (
-          <button key={p} type="button" aria-pressed={days === p} onClick={() => setDays(p)} className={`min-h-11 rounded-lg border text-sm ${days === p ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800 font-semibold' : 'border-slate-300 dark:border-slate-700'}`}>{`${p} days`}</button>
+          <button key={p} type="button" aria-pressed={days === p} onClick={() => setDays(p)}>{`${p} days`}</button>
         ))}
       </div>
       {body}
@@ -219,12 +229,13 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
   }
 
   const nothing = cur.entries.length === 0 && m.workouts + m.outings === 0 && !cur.keys.some((k) => healthDay.has(k)) && !kg;
-  if (nothing) return frame(<p className="text-base">{`Nothing recorded in the ${days} days before today yet. This fills in as you log food and your Samsung Health and Hevy figures come in; today counts from tomorrow.`}</p>);
+  const training = data.workouts.length > 0 && <Training workouts={data.workouts} weeks={workoutWeeks(data.workouts, at)} now={at} goal={goals.workoutsPerWeek} />;
+  if (nothing) return frame(<><p className="text-base">{`Nothing recorded in the ${days} days before today yet. This fills in as you log food and your Samsung Health and Hevy figures come in; today counts from tomorrow.`}</p>{training}</>);
 
   const tile = (id: string, label: string, main: string, sub: (string | undefined)[], onClick: () => void, pressed?: boolean) => (
-    <button key={id} type="button" data-testid={`sum-${id}`} {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})} onClick={onClick} className={`rounded-xl border p-3 text-left ${pressed ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800' : 'border-slate-300 dark:border-slate-700'}`}>
+    <button key={id} type="button" data-testid={`sum-${id}`} {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})} onClick={onClick} className={`rounded-2xl p-3 text-left ${pressed ? 'bg-white ring-2 ring-inset ring-sky-700 dark:bg-slate-900 dark:ring-sky-400' : 'bg-white dark:bg-slate-900'}`}>
       <span className={`block ${muted}`}>{label}</span>
-      <span className="block text-lg font-bold leading-tight tabular-nums">{main}</span>
+      <span className="block text-xl leading-tight figure">{main}</span>
       {sub.filter(Boolean).map((s) => <span key={s} className={`block ${muted}`}>{s}</span>)}
     </button>
   );
@@ -260,7 +271,7 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
         <div className="flex items-center justify-between gap-2">
           <h2 id="chart-h" className="text-base font-semibold">{days > 31 ? 'Week by week' : 'Day by day'}</h2>
           <label htmlFor="metric" className="sr-only">Figure to show</label>
-          <select id="metric" value={shownMetric} onChange={(e) => setMetric(e.target.value as MetricId)} className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 bg-white dark:bg-slate-950 px-2 text-sm">
+          <select id="metric" value={shownMetric} onChange={(e) => setMetric(e.target.value as MetricId)} className="min-h-11 rounded-xl border border-slate-500 bg-white dark:bg-slate-950 px-2 text-sm">
             {options.map((o) => <option key={o} value={o}>{nameOf(o)}</option>)}
           </select>
         </div>
@@ -277,7 +288,7 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
               {sources.map((s) => (
                 <li key={s.name} className="flex items-baseline justify-between gap-3 py-1.5">
                   <span className="min-w-0 break-words">{s.name}{s.times > 1 && <span className="text-slate-600 dark:text-slate-400">{` × ${s.times}`}</span>}</span>
-                  <span className="shrink-0 tabular-nums">{`${sayOf(shownMetric)(s.amount)} · ${Math.round(s.share * 100)}%`}</span>
+                  <span className="shrink-0 tabular-nums">{`${sayOf(shownMetric)(s.amount)}, ${Math.round(s.share * 100)}%`}</span>
                 </li>
               ))}
             </ul>
@@ -325,10 +336,10 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
             {meals.map((r) => (
               <li key={r.group}>
                 <span className="flex items-baseline justify-between gap-2">
-                  <span>{MEAL[r.group]}<span className="text-slate-600 dark:text-slate-400">{` · ${plural(r.days, 'day')}`}</span></span>
-                  <span className="text-right tabular-nums">{r.kcal === undefined ? 'no full figure yet' : `${fmtAmount(r.kcal)} kcal`}{r.proteinG !== undefined && ` · ${fmtAmount(r.proteinG)} g protein`}</span>
+                  <span>{MEAL[r.group]}<span className="text-slate-600 dark:text-slate-400">{`, ${plural(r.days, 'day')}`}</span></span>
+                  <span className="text-right tabular-nums">{r.kcal === undefined ? 'no full figure yet' : `${fmtAmount(r.kcal)} kcal`}{r.proteinG !== undefined && `, ${fmtAmount(r.proteinG)} g protein`}</span>
                 </span>
-                {r.kcal !== undefined && mealKcal > 0 && <span aria-hidden="true" className="mt-1 block h-2 rounded-full bg-sky-700 dark:bg-sky-500" style={{ width: `${Math.max(1, (r.kcal / mealKcal) * 100)}%` }} />}
+                {r.kcal !== undefined && mealKcal > 0 && <span aria-hidden="true" className="mt-1 block h-2.5 rounded-full" style={{ background: MEAL_COLOR[r.group], width: `${Math.max(1, (r.kcal / mealKcal) * 100)}%` }} />}
               </li>
             ))}
           </ul>
@@ -339,16 +350,18 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
       <section aria-labelledby="move-h" className={card} data-testid="movement">
         <h2 id="move-h" className="text-base font-semibold">Training and movement</h2>
         {m.workouts + m.outings === 0
-          ? <p className="text-sm">No workouts or walks came in for these days. Hevy and Samsung Health are set up under Goals.</p>
+          ? <p className="text-sm">No workouts or walks came in for these days. Hevy and Samsung Health are set up in Settings.</p>
           : (
             <dl className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-              {m.workouts > 0 && <Fact label="Workouts">{`${m.workouts}${m.minutes > 0 ? ` · ${hoursText(m.minutes)}` : ''}`}</Fact>}
+              {m.workouts > 0 && <Fact label="Workouts">{`${m.workouts}${m.minutes > 0 ? `, ${hoursText(m.minutes)}` : ''}`}</Fact>}
               {m.volumeKg > 0 && <Fact label="Lifted in total">{`${fmtAmount(m.volumeKg)} kg${before.moved.volumeKg > 0 ? ` (${fmtAmount(before.moved.volumeKg)} before)` : ''}`}</Fact>}
-              {m.outings > 0 && <Fact label="Walks and other activities">{`${m.outings}${m.outingMinutes > 0 ? ` · ${hoursText(m.outingMinutes)}` : ''}${m.distanceM > 0 ? ` · ${fmtAmount(m.distanceM / 1000)} km` : ''}`}</Fact>}
+              {m.outings > 0 && <Fact label="Walks and other activities">{`${m.outings}${m.outingMinutes > 0 ? `, ${hoursText(m.outingMinutes)}` : ''}${m.distanceM > 0 ? `, ${fmtAmount(m.distanceM / 1000)} km` : ''}`}</Fact>}
               {m.kcal !== undefined && <Fact label="Burned in them">{`${m.partKnown ? 'at least ' : ''}${m.estimated ? 'about ' : ''}${fmtAmount(m.kcal)} kcal`}</Fact>}
             </dl>
           )}
       </section>
+
+      {training}
     </>,
   );
 }

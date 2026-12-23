@@ -216,7 +216,7 @@ export default function Log({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">What did you eat?</h1>
+      <h1>What did you eat?</h1>
 
       <PlacePicker dayKey={dayKey} meal={meal} todayKey={todayKey} onDay={setDayKey} onMeal={setMeal} />
 
@@ -239,9 +239,9 @@ export default function Log({
           onChange={(e) => setDraft(e.target.value)}
           placeholder={plate.length > 0 ? 'Anything else?' : 'e.g. 2 eggs and toast'}
           autoComplete="off"
-          className="min-h-14 min-w-0 flex-1 rounded-xl border-2 border-slate-400 dark:border-slate-500 px-3 text-lg"
+          className="min-h-14 min-w-0 flex-1 rounded-xl border border-slate-500 px-3 text-lg"
         />
-        <button type="submit" className="min-h-14 rounded-xl bg-slate-900 dark:bg-slate-100 px-6 text-lg text-white dark:text-slate-900">Log</button>
+        <button type="submit" className="min-h-14 rounded-xl bg-yolk-400 px-6 text-lg text-ink">Log</button>
       </form>
       {pickNote !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{pickNote}</p>}
 
@@ -257,7 +257,7 @@ export default function Log({
                   )}
                 </span>
                 <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">
-                  {s.why === 'eaten' ? 'logged before · ' : s.why === 'own' ? 'yours · ' : ''}{amountText(s, fmtGrams)}
+                  {s.why === 'eaten' ? 'logged before, ' : s.why === 'own' ? 'yours, ' : ''}{amountText(s, fmtGrams)}
                 </span>
               </button>
             </li>
@@ -271,7 +271,7 @@ export default function Log({
         <button
           type="button"
           onClick={() => { setEditorName(null); setScanning(true); }}
-          className="min-h-12 w-full rounded-xl border border-slate-400 dark:border-slate-500 px-4 text-base"
+          className="min-h-12 w-full rounded-xl border border-slate-500 px-4 text-base"
         >
           Scan a barcode
         </button>
@@ -305,10 +305,10 @@ export default function Log({
       )}
       {nothingYet && usual.length > 0 && (
         <section aria-label={`Usual for ${MEAL_NAME[meal].toLowerCase()}`} className="space-y-1">
-          <h2 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">{`Usual for ${MEAL_NAME[meal].toLowerCase()}`}</h2>
+          <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">{`Usual for ${MEAL_NAME[meal].toLowerCase()}`}</h2>
           <div className="flex flex-wrap gap-2">
             {usual.map((u) => (
-              <button key={u.key} type="button" onClick={() => logRefs(u.refs, '')} className="min-h-11 rounded-full border border-slate-400 dark:border-slate-500 px-4 text-left text-base">
+              <button key={u.key} type="button" onClick={() => logRefs(u.refs, '')} className="min-h-11 rounded-full border border-slate-500 px-4 text-left text-base">
                 {u.label}
               </button>
             ))}
@@ -321,7 +321,7 @@ export default function Log({
       {flow.error && !gateOpen && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{flow.error}</p>}
 
       {editorName !== null && (
-        <section className="rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+        <section className="card">
           <FoodEditor
             initialName={editorName.charAt(0).toUpperCase() + editorName.slice(1)}
             onCancel={() => { setEditorName(null); setFromScan(false); }}
@@ -342,7 +342,7 @@ export default function Log({
       )}
 
       {flow.stage === 'needsHelp' && editorName === null && (
-        <section className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+        <section className="space-y-3 card">
           {flow.dataMissing ? (
             <p>The food database could not be loaded, so nothing could be matched. Nothing has been saved.</p>
           ) : flow.unresolved.length > 0 ? (
@@ -364,7 +364,7 @@ export default function Log({
                 key={u.rawFragment}
                 type="button"
                 onClick={() => setEditorName(u.foodQuery)}
-                className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left"
+                className="min-h-12 rounded-xl border border-slate-500 px-4 text-left"
               >
                 Add &ldquo;{u.foodQuery}&rdquo; as my own food
               </button>
@@ -374,7 +374,7 @@ export default function Log({
                 type="button"
                 onClick={() => { setDishTried(true); void flow.tryDish().then((ok) => { if (!ok) setDishFailed(true); }); }}
                 disabled={dishTried}
-                className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left disabled:opacity-50"
+                className="min-h-12 rounded-xl border border-slate-500 px-4 text-left disabled:opacity-50"
               >
                 It&rsquo;s a dish &mdash; work out what&rsquo;s in it
               </button>
@@ -386,11 +386,11 @@ export default function Log({
                   : 'That could not be broken down either. Adding it yourself still works.'}
               </p>
             )}
-            <button type="button" onClick={() => setEditorName('')} className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left">
+            <button type="button" onClick={() => setEditorName('')} className="min-h-12 rounded-xl border border-slate-500 px-4 text-left">
               Enter the nutrition manually
             </button>
             {flow.lines.length > 0 && (
-              <button type="button" onClick={() => void flow.continueWithout()} className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left">
+              <button type="button" onClick={() => void flow.continueWithout()} className="min-h-12 rounded-xl border border-slate-500 px-4 text-left">
                 Log the rest without it
               </button>
             )}
@@ -400,7 +400,7 @@ export default function Log({
       )}
 
       {flow.stage === 'aiReview' && (
-        <section data-testid="ai-review" className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+        <section data-testid="ai-review" className="space-y-3 card">
           <p className="font-medium">
             {flow.dishPending
               ? 'DeepSeek (an AI) was asked what this dish is made of. Please check it before anything is checked or saved.'
@@ -420,10 +420,10 @@ export default function Log({
           </p>
           {flow.lines.length > 0 && <ResolvedLines lines={flow.lines} />}
           <div className="flex flex-col gap-2">
-            <button type="button" onClick={() => void flow.acceptAi()} className="min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-left text-white dark:text-slate-900">
+            <button type="button" onClick={() => void flow.acceptAi()} className="min-h-12 rounded-xl bg-yolk-400 px-4 text-left text-ink">
               Use this reading
             </button>
-            <button type="button" onClick={flow.rejectAi} className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left">
+            <button type="button" onClick={flow.rejectAi} className="min-h-12 rounded-xl border border-slate-500 px-4 text-left">
               Don&rsquo;t use it
             </button>
             <button type="button" onClick={flow.edit} className="min-h-11 text-left text-sm underline">Change what I typed</button>
@@ -432,7 +432,7 @@ export default function Log({
       )}
 
       {flow.outcome && !(onLogged && flow.outcome.action === 'added') && (
-        <section role="status" data-testid="outcome" className="space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3">
+        <section role="status" data-testid="outcome" className="space-y-2 card">
           {flow.outcome.action === 'added' ? (
             <>
               <p className="font-medium">Added.</p>
@@ -453,7 +453,7 @@ export default function Log({
       />
 
       {naming && (
-        <section aria-label="Name this meal" className="space-y-2 rounded-xl border-2 border-slate-400 dark:border-slate-500 p-3">
+        <section aria-label="Name this meal" className="space-y-2 card">
           <p className="text-base">{`Save “${naming.rawText}” as a meal you can log again?`}</p>
           <p className="text-xs text-slate-600 dark:text-slate-400">
             It remembers which foods and how much — not their figures. Each time you log it, those foods are
@@ -467,7 +467,7 @@ export default function Log({
               onChange={(e) => setMealName(e.target.value)}
               autoComplete="off"
               placeholder="my usual porridge"
-              className="mt-1 min-h-12 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3"
+              className="mt-1 min-h-12 w-full rounded-xl border border-slate-500 bg-white dark:bg-slate-900 px-3"
             />
           </label>
           {mealNote && <p role="alert" className="text-sm">{mealNote}</p>}
@@ -497,11 +497,11 @@ export default function Log({
                   })
                   .catch(() => setMealNote('That could not be saved.'));
               }}
-              className="min-h-12 flex-1 rounded-lg border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold disabled:opacity-50"
+              className="min-h-12 flex-1 rounded-xl border border-slate-900 dark:border-slate-100 px-3 text-sm font-semibold disabled:opacity-50"
             >
               Save it
             </button>
-            <button type="button" onClick={() => { setNaming(null); setMealName(''); setMealNote(null); }} className="min-h-12 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-sm">
+            <button type="button" onClick={() => { setNaming(null); setMealName(''); setMealNote(null); }} className="min-h-12 rounded-xl border border-slate-500 px-3 text-sm">
               Cancel
             </button>
           </div>
@@ -510,7 +510,7 @@ export default function Log({
 
       {recent.length > 0 && (
         <section aria-label="Recent entries">
-          <h2 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">Recent</h2>
+          <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">Recent</h2>
           <ul>
             {recent.map((e) => (
               <EntryRow

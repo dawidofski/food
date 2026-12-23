@@ -41,7 +41,7 @@ export default function LoggedToast({ outcome, todayKey, onUndone, onDone }: {
 
   return (
     <div className="fixed inset-x-0 bottom-20 z-30 px-3 pr-20">
-      <div role="status" data-testid="logged-toast" className="mx-auto max-w-xl rounded-xl bg-slate-900 dark:bg-slate-100 p-3 text-white dark:text-slate-900 shadow-lg">
+      <div role="status" data-testid="logged-toast" className="mx-auto max-w-xl rounded-xl bg-yolk-400 p-3 text-ink shadow-lg">
         {state === 'undone' ? (
           <p className="text-base">Taken back out.</p>
         ) : (

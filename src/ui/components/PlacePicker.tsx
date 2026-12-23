@@ -18,7 +18,7 @@ export function dayName(dayKey: string, todayKey: string): string {
 
 const chip = (on: boolean): string =>
   `min-h-11 rounded-full border px-3 text-sm ${
-    on ? 'border-slate-900 dark:border-slate-100 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900' : 'border-slate-300 dark:border-slate-700'
+    on ? 'border-slate-900 dark:border-slate-100 bg-yolk-400 text-ink' : 'border-slate-500'
   }`;
 
 /** Which day and meal the next entry goes to. Starts at now, so it only needs touching when that is wrong. */
@@ -51,7 +51,7 @@ export default function PlacePicker({
           value={dayKey}
           max={todayKey}
           onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value <= todayKey) onDay(e.target.value); }}
-          className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+          className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-500 bg-white dark:bg-slate-950 px-3 text-sm"
         />
       </div>
     </div>

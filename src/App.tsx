@@ -4,7 +4,6 @@ import { backupOnOpen } from '@/state/fileBackup';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
 import FirstRun from '@/ui/screens/FirstRun';
 import Diary from '@/ui/screens/Diary';
-import Goals from '@/ui/screens/Goals';
 import TrendsTab from '@/ui/screens/TrendsTab';
 import Food, { type FoodView } from '@/ui/screens/Food';
 import Settings from '@/ui/screens/Settings';
@@ -16,13 +15,12 @@ import LogOverlay from '@/ui/components/LogOverlay';
 import LoggedToast from '@/ui/components/LoggedToast';
 import NavIcon, { type NavIconName } from '@/ui/components/NavIcon';
 
-type Tab = 'diary' | 'goals' | 'trends' | 'food' | 'settings';
+type Tab = 'diary' | 'trends' | 'food' | 'settings';
 
-/** The five destinations, in order. Each name is the control's accessible name; the icon carries none. */
+/** The four destinations, in order. Each name is the control's accessible name; the icon carries none. */
 const TABS: { id: Tab; label: string; icon: NavIconName }[] = [
   { id: 'diary', label: 'Diary', icon: 'diary' },
-  { id: 'goals', label: 'Goals', icon: 'goals' },
-  { id: 'trends', label: 'Trends', icon: 'trends' },
+  { id: 'trends', label: 'Goals and trends', icon: 'trends' },
   { id: 'food', label: 'Food', icon: 'food' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
@@ -46,6 +44,8 @@ function askedFor(): 'log' | 'scan' | null {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('diary');
+  // Another tab opens at its top, not as far down as the last one was read.
+  useEffect(() => { document.documentElement.scrollTop = 0; }, [tab]);
   /**
    * First run asks for a profile, but only once: it is skippable because the app works on general adult targets
    * without one, and a skip is remembered.
@@ -101,7 +101,7 @@ export default function App() {
   };
 
   // New workouts arrive by themselves on opening the app or coming back to it, when a Hevy key has been given. A phone
-  // keeps an installed app alive for days, so opening it is usually coming back. A failure is shown on Goals.
+  // keeps an installed app alive for days, so opening it is usually coming back. A failure is shown in Settings.
   useEffect(() => {
     if (setup !== 'done') return;
     const look = () => {
@@ -139,11 +139,11 @@ export default function App() {
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
       {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} />}
-      {tab === 'goals' && <Goals reloadToken={loggedAt + broughtIn} onBroughtIn={() => setBroughtIn((n) => n + 1)} />}
-      {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} />}
+      {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => setTab('settings')} />}
       {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (
         <Settings
+          onBroughtIn={() => setBroughtIn((n) => n + 1)}
           onErased={() => {
             setDraft('');
             setLogOpen(false);
@@ -166,7 +166,7 @@ export default function App() {
           type="button"
           aria-label="Log what you ate"
           onClick={() => openLog('')}
-          className="fixed bottom-20 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-slate-900 dark:border-slate-100 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-lg"
+          className="fixed bottom-20 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-yolk-400 text-ink shadow-lg"
         >
           <NavIcon name="log" className="h-7 w-7" />
         </button>
@@ -192,7 +192,7 @@ export default function App() {
         returnFocusTo={logButton}
       />
 
-      <nav aria-label="Main" className="sticky bottom-0 z-20 flex border-t border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950">
+      <nav aria-label="Main" className="sticky bottom-0 z-20 flex bg-white px-2 py-1.5 dark:bg-slate-900">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -200,7 +200,7 @@ export default function App() {
             aria-label={t.label}
             aria-current={tab === t.id ? 'page' : undefined}
             onClick={() => { setDraft(''); setFoodView('batches'); setTab(t.id); }}
-            className={`min-h-14 flex-1 flex items-center justify-center ${tab === t.id ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
+            className={`flex min-h-12 flex-1 items-center justify-center rounded-2xl ${tab === t.id ? 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100' : 'text-slate-600 dark:text-slate-400'}`}
           >
             <NavIcon name={t.icon} />
           </button>

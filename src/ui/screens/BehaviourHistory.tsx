@@ -61,7 +61,7 @@ function monthLine(m: { month: string } & ActionCounts): string {
   if (m.added > 0) bits.push(`added ${m.added}`);
   if (m.addedAfterAlternatives > 0) bits.push(`added after alternatives ${m.addedAfterAlternatives}`);
   if (m.cancelled > 0) bits.push(`cancelled ${m.cancelled}`);
-  return bits.join(' · ');
+  return bits.join(', ');
 }
 
 export default function BehaviourHistory({ deps = defaultBehaviourDeps }: { deps?: BehaviourDeps }) {
@@ -99,21 +99,20 @@ export default function BehaviourHistory({ deps = defaultBehaviourDeps }: { deps
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Warning history</h1>
+      <h1 className="sr-only">Warning history</h1>
       <p className="text-sm text-slate-700 dark:text-slate-300">
         Each time a warning was shown, the app stored what happened next. This page counts what was stored, nothing more.
         A cancelled entry was not added to your diary. The app cannot tell whether the food was then eaten or you chose not to log it,
         so a cancelled entry says nothing about what you ate.
       </p>
 
-      <div role="group" aria-label="Period" className="grid grid-cols-4 gap-1">
+      <div role="group" aria-label="Period" className="segments">
         {PERIODS.map((p) => (
           <button
             key={p.label}
             type="button"
             aria-pressed={p.days === days}
             onClick={() => setDays(p.days)}
-            className={`min-h-12 rounded-lg border px-1 text-sm ${p.days === days ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800 font-semibold' : 'border-slate-300 dark:border-slate-700'}`}
           >
             {p.label}
           </button>
@@ -134,7 +133,7 @@ export default function BehaviourHistory({ deps = defaultBehaviourDeps }: { deps
         <section
           key={r.ruleId}
           aria-labelledby={`rule-${r.ruleId}`}
-          className="space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3"
+          className="space-y-2 card"
         >
           <h2 id={`rule-${r.ruleId}`} className="text-lg font-semibold">{title(r.ruleId)}</h2>
           <p className="text-base">{ruleSentence(r)}</p>

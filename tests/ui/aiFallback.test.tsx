@@ -191,13 +191,13 @@ describe('the settings screen', () => {
 
   test('saving a key stores it, switches the fallback on and shows only a masked key', async () => {
     render(<Settings />);
-    fireEvent.change(screen.getByLabelText(/api key/i), { target: { value: 'test-key-abcd1234' } });
+    fireEvent.change(screen.getByLabelText(/deepseek api key/i), { target: { value: 'test-key-abcd1234' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save key and turn on/i })); });
     expect(getApiKey()).toBe('test-key-abcd1234');
     expect(isAiEnabled()).toBe(true);
     expect(document.body.textContent).toContain('1234');
     expect(document.body.textContent).not.toContain('abcd');
-    expect((screen.queryByLabelText(/api key/i) as HTMLInputElement | null)?.value ?? '').not.toContain('test-key');
+    expect((screen.queryByLabelText(/deepseek api key/i) as HTMLInputElement | null)?.value ?? '').not.toContain('test-key');
   });
 
   test('the switch turns it off while keeping the key, and clear key removes the key', async () => {

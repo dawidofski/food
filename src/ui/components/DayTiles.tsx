@@ -10,9 +10,9 @@ import { hoursText } from '@/ui/format';
 
 function Tile({ id, label, main, children }: { id: string; label: string; main: string; children?: ReactNode }) {
   return (
-    <div data-testid={`tile-${id}`} className="rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+    <div data-testid={`tile-${id}`} className="min-w-0">
       <p className="text-xs text-slate-600 dark:text-slate-400">{label}</p>
-      <p className="text-lg font-bold leading-tight tabular-nums">{main}</p>
+      <p className="figure text-xl leading-tight">{main}</p>
       {children && <p className="text-xs text-slate-600 dark:text-slate-400">{children}</p>}
     </div>
   );
@@ -21,18 +21,18 @@ function Tile({ id, label, main, children }: { id: string; label: string; main: 
 const one = (n: number): string => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 /** Everything else a day may carry, each only when it was brought in. */
-function rest(d: HealthDay): string[] {
-  const out: string[] = [];
-  if (d.distanceM !== undefined) out.push(`${one(d.distanceM / 1000)} km`);
-  if (d.floors !== undefined) out.push(`${fmtAmount(d.floors)} floor${d.floors === 1 ? '' : 's'}`);
-  if (d.restingHr !== undefined) out.push(`resting heart rate ${d.restingHr}`);
-  if (d.avgHr !== undefined) out.push(`average heart rate ${d.avgHr}`);
-  if (d.maxHr !== undefined) out.push(`highest heart rate ${d.maxHr}`);
-  if (d.hrvMs !== undefined) out.push(`heart rate variability ${d.hrvMs} ms`);
-  if (d.spo2Pct !== undefined) out.push(`blood oxygen ${one(d.spo2Pct)}%`);
-  if (d.systolic !== undefined && d.diastolic !== undefined) out.push(`blood pressure ${d.systolic}/${d.diastolic}`);
-  if (d.vo2max !== undefined) out.push(`VO₂ max ${one(d.vo2max)}`);
-  if (d.bodyFatPct !== undefined) out.push(`body fat ${one(d.bodyFatPct)}%`);
+function rest(d: HealthDay): [string, string][] {
+  const out: [string, string][] = [];
+  if (d.distanceM !== undefined) out.push(['Distance', `${one(d.distanceM / 1000)} km`]);
+  if (d.floors !== undefined) out.push(['Floors climbed', fmtAmount(d.floors)]);
+  if (d.restingHr !== undefined) out.push(['Resting heart rate', String(d.restingHr)]);
+  if (d.avgHr !== undefined) out.push(['Average heart rate', String(d.avgHr)]);
+  if (d.maxHr !== undefined) out.push(['Highest heart rate', String(d.maxHr)]);
+  if (d.hrvMs !== undefined) out.push(['Heart rate variability', `${d.hrvMs} ms`]);
+  if (d.spo2Pct !== undefined) out.push(['Blood oxygen', `${one(d.spo2Pct)}%`]);
+  if (d.systolic !== undefined && d.diastolic !== undefined) out.push(['Blood pressure', `${d.systolic}/${d.diastolic}`]);
+  if (d.vo2max !== undefined) out.push(['VO₂ max', one(d.vo2max)]);
+  if (d.bodyFatPct !== undefined) out.push(['Body fat', `${one(d.bodyFatPct)}%`]);
   return out;
 }
 
@@ -60,7 +60,7 @@ export default function DayTiles({ dayKey, todayKey, targets, reloadToken = 0 }:
 
   return (
     <section aria-label="Steps, sleep and energy burned" data-testid="day-tiles" className="space-y-2">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-3">
         <Tile id="steps" label="Steps" main={d.steps === undefined ? '–' : fmtAmount(d.steps)}>
           {goal ? `of ${fmtAmount(goal)}` : undefined}
         </Tile>
@@ -74,7 +74,6 @@ export default function DayTiles({ dayKey, todayKey, targets, reloadToken = 0 }:
           {d.activeKcal !== undefined && `, ${fmtAmount(d.activeKcal)} from moving`}
         </Tile>
       </div>
-      {more.length > 0 && <p data-testid="more-health" className="text-sm">{more.join(' · ')}</p>}
       {cut && <p className="text-xs text-slate-600 dark:text-slate-400">{`Read at ${clock}.${lacking.length > 0 ? ` Samsung Health had shared no ${lacking.join(' or ')} for this day by then.` : ''}`}</p>}
       {lacking.length > 0 && dayKey === todayKey && !cut && (
         <p data-testid="health-hint" className="text-xs text-slate-600 dark:text-slate-400">
@@ -82,6 +81,14 @@ export default function DayTiles({ dayKey, todayKey, targets, reloadToken = 0 }:
             ? `Nothing read yet today${readOn ? `; last read ${readOn.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}. Opening the Food Diary Health app fills these in.`
             : 'These fill in from Samsung Health. Open the Food Diary Health app once and answer Yes to its question here.'}
         </p>
+      )}
+      {more.length > 0 && (
+        <details data-testid="more-health">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm">Heart rate, distance and more</summary>
+          <dl className="space-y-1 pb-2 text-sm">
+            {more.map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}
+          </dl>
+        </details>
       )}
     </section>
   );

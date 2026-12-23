@@ -129,8 +129,8 @@ describe('the trends tab and navigation', () => {
     skipSetup();
     render(<App />);
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(5);
-    fireEvent.click(within(nav).getByRole('button', { name: 'Trends' }));
+    expect(within(nav).getAllByRole('button')).toHaveLength(4);
+    fireEvent.click(within(nav).getByRole('button', { name: 'Goals and trends' }));
     expect(await screen.findByRole('button', { name: 'Overview' })).toBeInTheDocument();
   });
 });

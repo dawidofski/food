@@ -5,7 +5,9 @@ import { lastNDayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import { BALANCE_WINDOW_DAYS, MIN_COMPLETE_DAYS, energyBalance } from '@/domain/energyBalance';
 import { CONVERSION_NOTE, KCAL_PER_KG } from '@/domain/goalConversion';
 import { isKnownValue } from '@/domain/nutrients';
+import { weightProgress } from '@/domain/progress';
 import { computeTargets } from '@/domain/targets';
+import { getGoals } from '@/state/goals';
 import { saveProfileEdit } from '@/state/healthImport';
 import { dayTotals } from '@/domain/totals';
 import { DAILY_FLUCTUATION_KG, PROJECTION_WEEKS, weightProjection } from '@/domain/weightProjection';
@@ -13,7 +15,9 @@ import { HOLDING_KG_PER_WEEK, MIN_SPAN_DAYS, MIN_WEIGH_INS, STALE_AFTER_DAYS, we
 import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import { fmtAmount } from '@/ui/components/NutrientBar';
+import { GoalBar } from '@/ui/components/GoalsCard';
 import WeightChart from '@/ui/components/WeightChart';
+import { fmtDay } from '@/ui/format';
 
 const rate = (n: number): string => `${Math.abs(n).toFixed(2)} kg a week`;
 /** A rate with its direction, for anywhere two rates sit side by side. Without this, −0.25 and +0.25 read alike. */
@@ -108,7 +112,9 @@ export default function WeightView() {
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-6 p-4">
-      <h1 className="text-xl font-semibold">Weight</h1>
+      <h1 className="sr-only">Weight</h1>
+
+      {latest && <WeightTarget latestKg={latest.kg} date={latest.date} trend={trend} />}
 
       <section aria-labelledby="dir-h" className="space-y-2">
         <h2 id="dir-h" className="sr-only">Which way it is going</h2>
@@ -133,7 +139,13 @@ export default function WeightView() {
         )}
       </section>
 
-      <section aria-labelledby="why-h" className="space-y-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3">
+      <WeightForm
+        profile={profile}
+        today={localDayKey(now)}
+        onSaved={() => setReload((n) => n + 1)}
+      />
+
+      <section aria-labelledby="why-h" className="space-y-2 card">
         <h2 id="why-h" className="text-lg font-semibold">Why</h2>
         {!canStateBalance ? (
           <p className="text-sm" data-testid="balance-unavailable">
@@ -209,17 +221,30 @@ export default function WeightView() {
         )}
       </section>
 
-      <WeightForm
-        profile={profile}
-        today={localDayKey(now)}
-        onSaved={() => setReload((n) => n + 1)}
-      />
     </main>
   );
 }
 
-/** One weigh-in for today. Also used on the Goals screen. */
-export function WeightForm({ profile, today, onSaved }: { profile: Profile | null; today: string; onSaved: () => void }) {
+/** Where the scale stands against the target weight set under goals. */
+function WeightTarget({ latestKg, date, trend }: { latestKg: number; date: string; trend: ReturnType<typeof weightTrend> }) {
+  const w = getGoals().weight;
+  const p = w ? weightProgress(w.startKg, w.targetKg, latestKg, trend) : null;
+  const hold = w !== undefined && w.startKg === w.targetKg;
+  return (
+    <section aria-label="Weight against your target" data-testid="weight-goal" className="card">
+      <div className="flex items-end justify-between gap-3">
+        <p><span className="figure text-4xl leading-none">{latestKg.toFixed(1)}</span> kg</p>
+        <p className="text-right font-semibold">{!p ? 'No target set' : p.reached ? (hold ? 'On target' : 'Target reached') : `${p.leftKg.toFixed(1)} kg ${hold ? 'off target' : 'to go'}`}</p>
+      </div>
+      {w && p && !hold && <GoalBar share={p.share} />}
+      {w && <p className="mt-1 flex justify-between text-xs text-slate-600 dark:text-slate-400"><span>{`${w.startKg.toFixed(1)} kg at the start`}</span><span>{`target ${w.targetKg.toFixed(1)} kg`}</span></p>}
+      <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{`Last weighed ${fmtDay(`${date}T12:00:00`)}.${w ? '' : ' Set a target weight under Overview.'}`}</p>
+    </section>
+  );
+}
+
+/** One weigh-in for today. */
+function WeightForm({ profile, today, onSaved }: { profile: Profile | null; today: string; onSaved: () => void }) {
   const [value, setValue] = useState('');
   const [note, setNote] = useState<string | null>(null);
 
@@ -252,9 +277,9 @@ export function WeightForm({ profile, today, onSaved }: { profile: Profile | nul
           inputMode="decimal"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="min-h-12 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3"
+          className="min-h-12 flex-1 rounded-xl border border-slate-500 bg-white dark:bg-slate-900 px-3"
         />
-        <button type="submit" className="min-h-12 rounded-lg border border-slate-900 dark:border-slate-100 px-4 text-sm font-semibold">
+        <button type="submit" className="min-h-12 rounded-xl border border-slate-900 dark:border-slate-100 px-4 text-sm font-semibold">
           Save weight
         </button>
       </div>

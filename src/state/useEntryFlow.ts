@@ -2,7 +2,7 @@ import { useHoldUpdates } from '@/state/updates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addEntry, allSavedMeals, countActiveEntries, decrementBatchPortion, deleteEntry, deleteSavedMeal, entriesBetween, getProfile, putSavedMeal, reviseEntry } from '@/data/db';
 import { returnBatchPortions, takeBackEntry } from '@/data/db';
-import { batchHasCustomIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
+import { batchHasCustomIngredient, batchHasScannedIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
 import { datasetLookup } from '@/data/datasetLookup';
 import { NO_FLAGS, refreshCustomFoods, withCustomFoods } from '@/domain/customFoods';
 import { datasetState, loadFoods } from '@/data/foodRepository';
@@ -47,6 +47,8 @@ export type ResolvedLine = {
   weightUnknown?: boolean;
   /** A batch with a custom-food ingredient inherits the self-reported marking. */
   selfReported?: boolean;
+  /** A batch with a scanned product in it: part of its figures came from Open Food Facts. */
+  scanned?: boolean;
   /** For a scanned product: ISO datetime of the last edit anyone made to it in Open Food Facts. */
   offLastModified?: string;
   /** For a scanned product: ISO datetime this app fetched it, so a cached figure never reads as a fresh one. */
@@ -270,6 +272,7 @@ function describeLines(items: ParsedItem[], res: Resolution, lookup: FoodLookup)
       grams: ref.grams,
       ...(unweighed ? { weightUnknown: true } : {}),
       ...(ref.source === 'batch' && batchHasCustomIngredient(ref.foodId) ? { selfReported: true } : {}),
+      ...(ref.source === 'batch' && batchHasScannedIngredient(ref.foodId) ? { scanned: true } : {}),
       ...(off ? { offFetchedAt: off.fetchedAt } : {}),
       ...(off?.lastModified !== undefined ? { offLastModified: off.lastModified } : {}),
       ...(count !== undefined && item?.quantity.grams === undefined ? { count } : {}),
@@ -284,7 +287,7 @@ function identities(refs: FoodRef[], lookup: FoodLookup): FoodIdentity[] {
   const out: FoodIdentity[] = [];
   for (const r of refs) {
     const f = lookup.get(r.source, r.foodId);
-    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source });
+    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source, ...(r.source === 'batch' && batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}) });
   }
   return out;
 }
@@ -387,7 +390,11 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
       at: s.revises ? s.revises.at : (s.backdatedTo ?? d.now()).toISOString(),
       rawText: s.text,
       resolution: s.kept?.resolution ?? (s.resolution.refs.some((r) => r.source === 'batch') ? 'batch' : s.viaAi ? 'ai' : 'local'),
-      items: s.resolution.refs.map((r) => (r.source === 'batch' && batchHasCustomIngredient(r.foodId) ? { ...r, selfReported: true } : r)),
+      items: s.resolution.refs.map((r) => (r.source !== 'batch' ? r : {
+        ...r,
+        ...(batchHasCustomIngredient(r.foodId) ? { selfReported: true } : {}),
+        ...(batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}),
+      })),
       nutrients: s.resolution.nutrients,
       coverage: s.resolution.coverage,
       classification: s.resolution.classification,

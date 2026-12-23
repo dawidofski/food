@@ -15,8 +15,8 @@ import { buildSearchIndex, normalizeTokens, search, type SearchIndex } from '@/d
 import { combineLookups, type FoodLookup } from '@/domain/foodLookup';
 import { isKnownValue, mergeClassification, sumNutrients } from '@/domain/nutrients';
 import { parseEntry, type ParsedItem } from '@/domain/parseEntry';
-import { resolveItems } from '@/domain/resolveItems';
-import type { Batch, FoodRef } from '@/types/diary';
+import { MAX_ITEM_GRAMS, resolveItems, resolveKnownFood } from '@/domain/resolveItems';
+import type { Batch, BatchProduct, FoodRef } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
 import { NUTRIENT_KEYS, type Coverage, type NutrientSet } from '@/types/nutrients';
 
@@ -28,6 +28,8 @@ const NOMINAL_PORTION_GRAMS = 100;
 export type BatchInput = {
   name: string;
   ingredientLines: string[];
+  /** Products added by barcode, each at its own weight. */
+  products?: BatchProduct[];
   portionCount: number;
   totalCookedGrams?: number | undefined;
 };
@@ -57,6 +59,11 @@ function validate(input: BatchInput): void {
   const g = input.totalCookedGrams;
   if (g !== undefined && (!Number.isFinite(g) || g <= 0 || g > MAX_COOKED_GRAMS)) {
     throw new RangeError(`The cooked weight must be more than 0 and at most ${MAX_COOKED_GRAMS} g`);
+  }
+  for (const p of input.products ?? []) {
+    if (!Number.isFinite(p.grams) || p.grams <= 0 || p.grams > MAX_ITEM_GRAMS) {
+      throw new RangeError(`The weight of ${p.name} must be more than 0 and at most ${MAX_ITEM_GRAMS} g`);
+    }
   }
 }
 
@@ -99,6 +106,22 @@ function compute(input: BatchInput, lookup: FoodLookup): Computed {
     if (food && item.quantity.grams !== undefined && isCookedGrain(food.name)) {
       cookedWeightNotes.push({ ingredient: item.rawFragment, foodName: food.name, grams: ref.grams });
     }
+  }
+
+  for (const product of input.products ?? []) {
+    const text = `${product.grams} g ${product.name}`;
+    const food = lookup.get('off', product.barcode);
+    const r = food && resolveKnownFood('off', food, product.grams);
+    const ref = r?.refs[0];
+    if (!food || !r || !ref) {
+      needsHelp.push({ rawFragment: text, quantity: { grams: product.grams }, foodQuery: product.name });
+      ingredients.push({ text, refs: [], product });
+      continue;
+    }
+    ingredients.push({ text, refs: r.refs, product });
+    sets.push(r.nutrients);
+    refs.push(ref);
+    for (const a of food.allergens) allergens.add(a);
   }
 
   const { total, coverage } = sumNutrients(sets);
@@ -171,12 +194,15 @@ export type BatchChanges = Partial<BatchInput>;
 export function rebuildBatch(b: Batch, changes: BatchChanges, lookup: FoodLookup): BuildResult {
   const input: BatchInput = {
     name: changes.name ?? b.name,
-    ingredientLines: changes.ingredientLines ?? b.ingredients.map((i) => i.text),
+    ingredientLines: changes.ingredientLines ?? b.ingredients.filter((i) => !i.product).map((i) => i.text),
+    products: changes.products ?? b.ingredients.flatMap((i) => (i.product ? [i.product] : [])),
     portionCount: changes.portionCount ?? b.portionCount,
     totalCookedGrams: 'totalCookedGrams' in changes ? changes.totalCookedGrams : b.totalCookedGrams,
   };
   const c = compute(input, lookup);
   const remaining = Math.min(input.portionCount, Math.max(0, b.portionsRemaining + (input.portionCount - b.portionCount)));
+  // A product that could not be found this time still went into the pot, so what was known of its allergens stays.
+  const allergens = c.ingredients.some((i) => i.product && i.refs.length === 0) ? [...new Set([...(b.allergens ?? []), ...c.allergens])].sort() : c.allergens;
   const { totalCookedGrams: _cooked, allergens: _allergens, fped: _fped, selfReported: _self, ...rest } = b;
   const batch: Batch = {
     ...rest,
@@ -186,7 +212,7 @@ export function rebuildBatch(b: Batch, changes: BatchChanges, lookup: FoodLookup
     nutrientsPerPortion: c.nutrientsPerPortion,
     coverage: c.coverage,
     classification: c.classification,
-    ...(c.allergens.length > 0 ? { allergens: c.allergens } : {}),
+    ...(allergens.length > 0 ? { allergens } : {}),
     ...(c.fped ? { fped: c.fped } : {}),
     ...(c.selfReported ? { selfReported: true } : {}),
     portionsRemaining: remaining,
@@ -233,9 +259,15 @@ export function batchToDatasetShape(b: Batch): DatasetFood {
   };
 }
 
-let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string> } = {
-  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(),
+let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string> } = {
+  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(),
 };
+
+/** True when part of the figures was read from Open Food Facts. */
+export const hasScanned = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'off'));
+
+/** True when a product went in by its barcode, found again or not: the allergen list is then never the whole story. */
+const hasProduct = (b: Batch): boolean => hasScanned(b) || b.ingredients.some((i) => i.product !== undefined);
 
 function install(list: Batch[]): void {
   const adapted = list.map(batchToDatasetShape);
@@ -244,12 +276,14 @@ function install(list: Batch[]): void {
     index: buildSearchIndex(adapted),
     weighed: new Set(list.filter((b) => b.totalCookedGrams !== undefined).map((b) => b.id)),
     custom: new Set(list.filter((b) => b.selfReported).map((b) => b.id)),
+    scanned: new Set(list.filter(hasProduct).map((b) => b.id)),
   };
 }
 
 /** False when nobody gave the cooked weight: the portion then has no honest gram figure and none is shown. */
 export const batchWeightKnown = (id: string): boolean => cache.weighed.has(id);
 export const batchHasCustomIngredient = (id: string): boolean => cache.custom.has(id);
+export const batchHasScannedIngredient = (id: string): boolean => cache.scanned.has(id);
 
 export async function deleteBatch(id: string): Promise<void> {
   await removeBatch(id);

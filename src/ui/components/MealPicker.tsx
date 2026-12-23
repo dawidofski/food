@@ -36,10 +36,10 @@ export default function MealPicker({
             aria-pressed={value === slot}
             disabled={disabled}
             onClick={() => onChange(slot)}
-            className={`min-h-11 rounded-lg border px-3 text-sm ${
+            className={`min-h-11 rounded-xl border px-3 text-sm ${
               value === slot
-                ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-800 font-semibold'
-                : 'border-slate-300 dark:border-slate-700'
+                ? 'border-sky-700 bg-sky-700 font-semibold text-white dark:border-sky-300 dark:bg-sky-300 dark:text-ink'
+                : 'border-slate-500'
             } disabled:opacity-50`}
           >
             {LABEL[slot]}

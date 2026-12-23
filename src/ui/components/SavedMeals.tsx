@@ -44,7 +44,7 @@ export default function SavedMeals({
 
   return (
     <section aria-label="Saved meals" className="space-y-1">
-      <h2 className="text-sm font-semibold uppercase text-slate-600 dark:text-slate-400">Your meals</h2>
+      <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">Your meals</h2>
       {note && <p role="alert" className="text-sm">{note}</p>}
       <ul>
         {meals.map((m) => (
@@ -52,7 +52,7 @@ export default function SavedMeals({
             <div className="min-w-0 flex-1">
               <p className="truncate text-base">{m.name}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                {`${m.refs.length} ${m.refs.length === 1 ? 'food' : 'foods'} · worked out fresh each time you log it`}
+                {`${m.refs.length} ${m.refs.length === 1 ? 'food' : 'foods'}, worked out fresh each time you log it`}
               </p>
             </div>
             {confirmDelete === m.id ? (
@@ -69,11 +69,11 @@ export default function SavedMeals({
                         .then(() => { setConfirmDelete(null); load(); })
                         .catch(() => setNote('That could not be removed.'));
                     }}
-                    className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-xs"
+                    className="min-h-11 rounded-xl border border-slate-500 px-3 text-xs"
                   >
                     Forget it
                   </button>
-                  <button type="button" onClick={() => setConfirmDelete(null)} className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-xs">
+                  <button type="button" onClick={() => setConfirmDelete(null)} className="min-h-11 rounded-xl border border-slate-500 px-3 text-xs">
                     Keep
                   </button>
                 </div>
@@ -102,7 +102,7 @@ export default function SavedMeals({
                       .catch(() => setNote('That could not be logged.'))
                       .finally(() => setBusy(null));
                   }}
-                  className="min-h-11 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm disabled:opacity-50"
+                  className="min-h-11 rounded-xl border border-slate-500 px-3 text-sm disabled:opacity-50"
                 >
                   {busy === m.id ? 'Logging…' : 'Log it'}
                 </button>
@@ -111,7 +111,7 @@ export default function SavedMeals({
                   disabled={busy !== null}
                   aria-label={`Forget ${m.name}`}
                   onClick={() => setConfirmDelete(m.id)}
-                  className="min-h-11 rounded-lg border border-slate-300 dark:border-slate-700 px-3 text-xs disabled:opacity-50"
+                  className="min-h-11 rounded-xl border border-slate-500 px-3 text-xs disabled:opacity-50"
                 >
                   Forget
                 </button>

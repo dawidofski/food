@@ -6,7 +6,7 @@ import { addNewWeights } from '@/state/healthImport';
 import type { HealthDay } from '@/types/health';
 import { fmtDay } from '@/ui/format';
 
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-sm disabled:opacity-50';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-sm disabled:opacity-50';
 const KEYS = ['steps', 'sleepMinutes', 'sleepScore', 'energyBurnedKcal'] as const;
 const NAME = { steps: 'steps', sleepMinutes: 'sleep', sleepScore: 'sleep score', energyBurnedKcal: 'energy burned' } as const;
 
@@ -89,10 +89,11 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
   };
 
   return (
-    <section aria-labelledby="samsung-h" className="space-y-3 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
-      <h3 id="samsung-h" className="text-base font-semibold">Samsung Health, from its export</h3>
+    <details className="card py-2">
+      <summary className="min-h-11 cursor-pointer py-3 text-base font-semibold">Older days from a Samsung Health file</summary>
+      <div className="space-y-3 pb-2">
       <p className="text-sm">
-        For what the helper does not bring in: sleep scores, energy burned, and anything older than a month. In Samsung
+        For what the Food Diary Health app does not bring in: sleep scores, and anything older than a month. In Samsung
         Health open Settings, Download personal data. Then choose what it made here.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -126,7 +127,7 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
         </ul>
       </details>
       {preview && (
-        <div data-testid="samsung-preview" className="space-y-2 rounded-lg bg-slate-100 dark:bg-slate-900 p-3 text-sm">
+        <div data-testid="samsung-preview" className="space-y-2 rounded-xl bg-slate-100 dark:bg-slate-800 p-3 text-sm">
           <p className="font-semibold">Found</p>
           <ul>
             {KEYS.map((k) => {
@@ -147,13 +148,14 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
             Steps and energy for the day of the export are left out, because that day was not over.
           </p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void save(preview)} className={`${btn} bg-slate-900 dark:bg-slate-100 font-semibold text-white dark:text-slate-900`}>Save these</button>
+            <button type="button" disabled={busy} onClick={() => void save(preview)} className={`${btn} bg-yolk-400 font-semibold text-ink`}>Save these</button>
             <button type="button" disabled={busy} onClick={() => setPreview(null)} className={btn}>Discard</button>
           </div>
         </div>
       )}
       {note && <p role="status" className="text-sm">{note}</p>}
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-    </section>
+      </div>
+    </details>
   );
 }

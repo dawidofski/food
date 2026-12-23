@@ -1,12 +1,18 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { eraseEverything, getHealthDay, getProfile, mergeHealthDays, putProfile, saveWorkouts } from '@/data/db';
 import { lastNDayKeys, localDayKey } from '@/domain/dayBoundary';
 import { getGoals } from '@/state/goals';
-import Goals from '@/ui/screens/Goals';
+import { hasHelper, isPaired } from '@/state/healthLink';
+import * as fileBackup from '@/state/fileBackup';
+import Overview from '@/ui/screens/Overview';
+import Settings from '@/ui/screens/Settings';
+import WeightView from '@/ui/screens/WeightView';
 import DayHealthForm from '@/ui/components/DayHealthForm';
 import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
+import HealthConnectSource from '@/ui/components/HealthConnectSource';
 import SamsungSource from '@/ui/components/SamsungSource';
 
 beforeEach(eraseEverything);
@@ -18,25 +24,27 @@ const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.
 
 describe('goals', () => {
   test('with nothing set or read in, it says so and shows no invented number', async () => {
-    render(<Goals />);
-    expect(await screen.findByText(/No weight yet/)).toBeInTheDocument();
-    expect(screen.getAllByText('None recorded')).toHaveLength(2);
-    expect(screen.queryByRole('heading', { name: 'Training' })).toBeNull();
+    render(<Overview />);
+    expect(await screen.findByText('No weight yet')).toBeInTheDocument();
+    expect(screen.getByTestId('goal-steps')).toHaveTextContent('None recorded');
+    expect(screen.getByTestId('goal-workouts')).toHaveTextContent(/Connect Hevy in Settings/);
+    expect(screen.queryByRole('heading', { name: 'Workouts over time' })).toBeNull();
     await screen.findByLabelText('Target weight (kg)');
     fill('Target weight (kg)', '75');
     await press('Save goals');
-    expect(screen.getByRole('alert')).toHaveTextContent(/Add your weight above first/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Add your weight first, under Weight/);
   });
 
   test('a target counts from the weight on the day it was set, and says when the food targets do not follow it', async () => {
     await putProfile({ heightCm: 180, weightLog: [{ date: today, kg: 80 }], flaggedAllergens: [], conditions: [] });
-    render(<Goals />);
-    await screen.findByTestId('weight-goal');
+    render(<Overview />);
+    await screen.findByTestId('goal-weight');
     fill('Target weight (kg)', '75,5');
     fill('Workouts a week', '3');
     await press('Save goals');
     expect(getGoals()).toEqual({ weight: { targetKg: 75.5, startKg: 80, startDate: today }, workoutsPerWeek: 3 });
-    expect(screen.getByTestId('weight-goal')).toHaveTextContent('4.5 kg to go');
+    expect(screen.getByTestId('goal-weight')).toHaveTextContent('4.5 kg to go');
+    expect(screen.getByTestId('goal-workouts')).toHaveTextContent('0 of 3');
     expect(screen.getByTestId('plan-differs')).toHaveTextContent(/profile has no weight goal/);
     expect(screen.queryByTestId('low-target')).toBeNull();
     fill('Target weight (kg)', '55');
@@ -49,8 +57,8 @@ describe('goals', () => {
     await mergeHealthDays([{ date: yesterday, steps: 9000, sleepMinutes: 425 }, { date: today, steps: 12 }]);
     const at = new Date(Date.now() - 60_000).toISOString();
     await saveWorkouts([{ id: 'hevy:a', title: 'Leg day', startAt: at, exercises: [{ title: 'Squat', sets: [{ type: 'normal', weightKg: 100, reps: 5 }] }] }]);
-    render(<Goals />);
-    expect(await screen.findByText('9,000')).toBeInTheDocument();
+    render(<Overview />);
+    await waitFor(() => expect(screen.getByTestId('goal-steps')).toHaveTextContent('9,000'));
     expect(screen.getByText('7 h 5 min')).toBeInTheDocument();
     expect(screen.getByText('100 kg × 5')).toBeInTheDocument();
     expect(screen.getByText(/Last: Leg day/)).toHaveTextContent('500 kg lifted in total');
@@ -61,8 +69,8 @@ test('a count read before the day was over is left out of the average, and said'
   const [before, yesterday] = lastNDayKeys(new Date(), 3);
   await mergeHealthDays([{ date: before!, steps: 10_000 }, { date: yesterday!, steps: 800 }]);
   localStorage.setItem('fd.healthLink.last', new Date(`${yesterday}T09:00:00`).toISOString());
-  render(<Goals />);
-  expect(await screen.findByText('10,000')).toBeInTheDocument();
+  render(<Overview />);
+  await waitFor(() => expect(screen.getByTestId('goal-steps')).toHaveTextContent('10,000'));
   expect(screen.getByText(/read before the day was over/)).toBeInTheDocument();
 });
 
@@ -77,6 +85,34 @@ test('figures that arrive while a day is being filled in do not wipe what is typ
   expect(screen.getByLabelText(/^Sleep score/)).toHaveValue(81);
   await press(/Save this day/);
   await waitFor(async () => expect(await getHealthDay(today)).toEqual({ date: today, steps: 900, sleepMinutes: 420, sleepScore: 81, typed: ['sleepScore'] }));
+});
+
+test('the weight page says how far the target is, and the links lead where they say', async () => {
+  await putProfile({ heightCm: 180, weightLog: [{ date: today, kg: 79 }], flaggedAllergens: [], conditions: [] });
+  localStorage.setItem('fd.goals', JSON.stringify({ weight: { targetKg: 75, startKg: 80, startDate: today } }));
+  render(<WeightView />);
+  expect(await screen.findByTestId('weight-goal')).toHaveTextContent('4.0 kg to go');
+  cleanup();
+  const onWeight = vi.fn();
+  const onConnect = vi.fn();
+  render(<Overview onWeight={onWeight} onConnect={onConnect} />);
+  await press('Weigh in');
+  await press(/Connect Hevy/);
+  expect(onWeight).toHaveBeenCalledTimes(1);
+  expect(onConnect).toHaveBeenCalledTimes(1);
+});
+
+test('reconnecting forgets the app that was connected, keeps the figures, and the next one is asked about', async () => {
+  await mergeHealthDays([{ date: today, steps: 100 }]);
+  localStorage.setItem('fd.healthLink.paired', 'abcdefabcdef-123456');
+  localStorage.setItem('fd.healthLink.last', new Date().toISOString());
+  render(<HealthConnectSource />);
+  expect(screen.getByText(/^Connected\. Last read/)).toBeInTheDocument();
+  await press('Reconnect');
+  expect(hasHelper()).toBe(false);
+  expect(isPaired('abcdefabcdef-123456')).toBe(false);
+  expect(screen.getByRole('status')).toHaveTextContent(/Ready to connect again\. Last read/);
+  expect((await getHealthDay(today))?.steps).toBe(100);
 });
 
 describe('the Health Connect helper', () => {
@@ -119,4 +155,31 @@ test('a Samsung file is shown before anything is saved, and says what it replace
   await act(async () => { fireEvent.click(within(preview).getByRole('button', { name: 'Save these' })); });
   await waitFor(async () => expect(await getHealthDay(day!)).toEqual({ date: day, steps: 7000, sleepScore: 66 }));
   expect((await getProfile())!.weightLog).toEqual([]);
+});
+
+test('the Settings card says connected as soon as the question is answered, without leaving the page', async () => {
+  const Both = () => { const [, again] = useState(0); return <><HealthLinkPrompt onStored={() => again((n) => n + 1)} /><HealthConnectSource /></>; };
+  render(<Both />);
+  expect(screen.getByText(/^Not connected yet/)).toBeInTheDocument();
+  await act(async () => {
+    window.location.hash = `#health=abcdefabcdef-123456.${btoa(JSON.stringify({ v: 1, days: [[today, 100, null]], weights: [] })).replace(/=+$/, '')}`;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  await press('Yes');
+  expect(await screen.findByText(/^Connected\. Last read/)).toBeInTheDocument();
+});
+
+test('the last workout shows even when nothing at all was recorded in the chosen days', async () => {
+  await saveWorkouts([{ id: 'hevy:b', title: 'Push day', startAt: new Date(Date.now() - 20 * 864e5).toISOString(), exercises: [] }]);
+  render(<Overview />);
+  expect(await screen.findByText(/Nothing recorded in the 7 days/)).toBeInTheDocument();
+  expect(screen.getByText(/Last: Push day/)).toBeInTheDocument();
+});
+
+test('a backup that has stopped opens its closed section in Settings and says so on it', async () => {
+  vi.spyOn(fileBackup, 'backupStatus').mockResolvedValue({ kind: 'blocked', name: 'diary.json', lastWrittenAt: null });
+  render(<Settings />);
+  const says = await screen.findByText('The automatic backup is not running');
+  expect(says.closest('details')).toHaveAttribute('open');
+  vi.restoreAllMocks();
 });

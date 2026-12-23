@@ -30,8 +30,8 @@ const FLAG_OPTIONS: { key: FlagKey; label: string; hint: string }[] = [
   { key: 'oilyFish', label: 'Oily fish', hint: 'salmon, mackerel, herring' },
 ];
 
-const input = 'min-h-12 w-full rounded-lg border-2 border-slate-400 dark:border-slate-500 px-3 text-base';
-const btn = 'min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-base';
+const input = 'min-h-12 w-full rounded-xl border border-slate-500 px-3 text-base';
+const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
 /** Label wording for a field: "Energy (kcal)". The accessible name starts with the nutrient so tests and screen readers find it. */
 const fieldLabel = (k: NutrientKey): string => {
@@ -181,7 +181,7 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
         </label>
       </div>
 
-      <fieldset className="space-y-3 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+      <fieldset className="space-y-3 card">
         <legend className="px-1 text-sm font-semibold">Nutrition per 100 g, from the package</legend>
         <p className="text-sm text-slate-700 dark:text-slate-300">
           Fill in only what you can read. A field you leave empty is saved as <strong>unknown</strong>, not as zero, and the
@@ -203,7 +203,7 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
         </details>
       </fieldset>
 
-      <fieldset className="space-y-1 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+      <fieldset className="space-y-1 card">
         <legend className="px-1 text-sm font-semibold">What kind of food is it?</legend>
         <p className="text-sm text-slate-700 dark:text-slate-300">
           Worth ticking even with no numbers: a sausage marked as processed meat still shows the processed-meat warning,
@@ -230,7 +230,7 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
         </label>
       </fieldset>
 
-      <fieldset className="space-y-1 rounded-xl border border-slate-300 dark:border-slate-700 p-3">
+      <fieldset className="space-y-1 card">
         <legend className="px-1 text-sm font-semibold">Allergens it contains</legend>
         <p className="text-sm text-slate-700 dark:text-slate-300">
           Tick what the label says. An unticked box tells the app nothing; it does not mean the food is free of it.
@@ -248,7 +248,7 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
 
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
       <div className="flex flex-col gap-2">
-        <button type="submit" disabled={saving} className={`${btn} bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Save food</button>
+        <button type="submit" disabled={saving} className={`${btn} bg-yolk-400 text-ink`}>Save food</button>
         <button type="button" onClick={onCancel} className={btn}>Cancel</button>
         {food && !confirmingDelete && (
           <button type="button" onClick={() => setConfirmingDelete(true)} className={`${btn} text-red-800 dark:text-red-300`}>Delete this food</button>
@@ -312,8 +312,8 @@ export default function MyFoods() {
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">My foods</h1>
-      <button type="button" onClick={() => setEditing('new')} className={`${btn} w-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900`}>Add a food</button>
+      <h1 className="sr-only">My foods</h1>
+      <button type="button" onClick={() => setEditing('new')} className={`${btn} w-full bg-yolk-400 text-ink`}>Add a food</button>
       {loadError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">Your foods could not be read.</p>}
       {foods?.length === 0 && <p className="text-sm text-slate-700 dark:text-slate-300">Nothing here yet. Foods you add can be logged by name.</p>}
       <ul>
@@ -326,7 +326,7 @@ export default function MyFoods() {
                 <SelfReportedBadge />
               </p>
             </div>
-            <button type="button" onClick={() => setEditing(f)} aria-label={`Edit ${f.name}`} className="min-h-11 shrink-0 rounded-lg border border-slate-400 dark:border-slate-500 px-3 text-sm">
+            <button type="button" onClick={() => setEditing(f)} aria-label={`Edit ${f.name}`} className="min-h-11 shrink-0 rounded-xl border border-slate-500 px-3 text-sm">
               Edit
             </button>
           </li>

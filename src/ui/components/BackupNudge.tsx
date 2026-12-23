@@ -63,14 +63,14 @@ export default function BackupNudge({
     <section
       aria-labelledby="backup-nudge-h"
       data-testid="backup-nudge"
-      className="space-y-3 rounded-xl border-2 border-slate-400 dark:border-slate-500 bg-slate-50 dark:bg-slate-900 p-3"
+      className="space-y-3 card"
     >
       <h2 id="backup-nudge-h" className="text-base font-semibold text-slate-900 dark:text-slate-100">
         Make a copy of this diary
       </h2>
       <p className="text-sm text-slate-900 dark:text-slate-100">
-        This diary is stored only in this browser. Clearing the browser&rsquo;s site data deletes it, and a phone
-        browser may remove it on its own when the app goes unused for a while. A copy is the only way back.
+        It is stored only in this browser. Clearing the browser&rsquo;s site data deletes it, and a phone browser may
+        do that by itself when the app goes unused. A copy is the only way back.
       </p>
       <div className="flex flex-wrap gap-2">
         <button
@@ -78,7 +78,7 @@ export default function BackupNudge({
           data-testid="nudge-export"
           disabled={busy}
           onClick={() => void run()}
-          className="min-h-12 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 text-white dark:text-slate-900 disabled:opacity-50"
+          className="min-h-12 rounded-xl bg-yolk-400 px-4 text-ink disabled:opacity-50"
         >
           {busy ? 'Making a copy…' : 'Export a copy now'}
         </button>
@@ -89,7 +89,7 @@ export default function BackupNudge({
             dismissNudge(now());
             setDue(false);
           }}
-          className="min-h-12 rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-slate-900 dark:text-slate-100"
+          className="min-h-12 rounded-xl border border-slate-500 px-4 text-slate-900 dark:text-slate-100"
         >
           Not now
         </button>

@@ -132,5 +132,15 @@ export function doseTotals(doses: readonly { units: number; amounts: Amounts }[]
   return out;
 }
 
+/**
+ * What doses come to for the safe limits. EFSA's limits for vitamins and minerals are about every day over time, so a dose is
+ * spread over the days it lasts. Caffeine is about the one day it is taken on, so it counts whole.
+ */
+export function limitTotals(doses: readonly { units: number; days: number; amounts: Amounts }[]): Amounts {
+  const spread = doseTotals(doses.map((d) => ({ units: d.units / d.days, amounts: d.amounts })));
+  const { caffeineMg } = doseTotals(doses);
+  return caffeineMg === undefined ? spread : { ...spread, caffeineMg };
+}
+
 /** The nutrients the food data has figures for, among those above. */
 export type FoodIntakeKey = Extract<IntakeKey, NutrientKey>;

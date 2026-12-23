@@ -20,7 +20,7 @@ export default defineConfig({
       injectManifest: {
         // The app shell AND the dataset (the foods file and its meta.json): without them the app cannot
         // resolve a single food offline. `wasm` is the backup barcode reader. The foods file is about 4 MB, over workbox's 2 MB default ceiling.
-        globPatterns: ['**/*.{js,css,html,png,webmanifest,wasm}', 'data/*.json'],
+        globPatterns: ['**/*.{js,css,html,png,webmanifest,wasm,woff2}', 'data/*.json'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),

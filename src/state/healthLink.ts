@@ -49,6 +49,11 @@ export const lastHealthLink = (): string | null => read(LAST);
 /** What the helper was not allowed to read the last time it sent anything. */
 export const refusedKinds = (): HealthKind[] => kindsIn((read(REFUSED) ?? '').split(','));
 export const pairWith = (token: string): void => localStorage.setItem(PAIRED, token);
+/** Forgets which app was connected, so the next one to send anything is asked about again. The figures and the time of the last reading stay. */
+export function unpair(): void {
+  localStorage.removeItem(PAIRED);
+  localStorage.removeItem(REFUSED);
+}
 
 const KINDS: HealthKind[] = ['steps', 'sleep', 'weight', 'exercise', 'energy', 'heart', 'body'];
 const kindsIn = (v: unknown): HealthKind[] => (Array.isArray(v) ? KINDS.filter((k) => v.includes(k)) : []);

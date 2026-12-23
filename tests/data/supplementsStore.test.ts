@@ -26,6 +26,12 @@ describe('doses', () => {
     await setDose('2026-12-20', zinc, 0);
     expect(await allDoses()).toEqual([]);
   });
+  test('changing how many were taken on a past day keeps the amounts it was taken with', async () => {
+    await setDose('2026-12-10', zinc, 1);
+    await setDose('2026-12-10', { ...zinc, amounts: { zincMg: 50 }, weekdays: [1] }, 2);
+    expect((await allDoses())[0]).toMatchObject({ units: 2, amounts: { zincMg: 25 } });
+    expect((await allDoses())[0]!.everyDays).toBeUndefined();
+  });
   test('a range takes in both of its ends and nothing outside', async () => {
     for (const d of ['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22']) await setDose(d, zinc, 1);
     expect((await dosesBetween('2026-12-20', '2026-12-21')).map((d) => d.date)).toEqual(['2026-12-20', '2026-12-21']);
@@ -42,6 +48,19 @@ test('a backup brings back supplements, doses and walks', async () => {
   expect(await allSupplements()).toEqual([]);
   await importAll(new File([text], 'b.json'), 'replace');
   expect([await allSupplements(), await allDoses(), await allActivities()]).toEqual(held);
+});
+
+test('set weekdays survive a backup, and a bad one is refused', async () => {
+  await putSupplement({ ...zinc, weekdays: [1, 2] });
+  await setDose('2026-12-21', { ...zinc, weekdays: [1, 2] }, 1);
+  expect((await allDoses())[0]!.everyDays).toBe(3.5);
+  const text = await (await exportAll()).text();
+  await importAll(new File([text], 'b.json'), 'replace');
+  expect((await allSupplements())[0]!.weekdays).toEqual([1, 2]);
+  for (const bad of ['[8]', '[]', '[1,1]', '"mon"']) {
+    await expect(importAll(new File([text.replace(/"weekdays":\s*\[\s*1,\s*2\s*\]/, `"weekdays":${bad}`)], 'b.json'), 'replace')).rejects.toThrow();
+  }
+  expect(await allSupplements()).toHaveLength(1);
 });
 
 test('a backup made before supplements existed still opens', async () => {

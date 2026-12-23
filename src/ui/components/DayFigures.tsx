@@ -3,10 +3,11 @@ import { lsKey } from '@/data/db';
 import { energySourceSentence } from '@/domain/energySource';
 import { isKnownValue } from '@/domain/nutrients';
 import { directionOf } from '@/domain/targetDirection';
-import type { DayTotals } from '@/domain/totals';
+import type { DayTotals, MealGroup } from '@/domain/totals';
 import { NUTRIENT_LABEL } from './CoverageNote';
 import type { NutrientKey } from '@/types/nutrients';
 import type { Profile, Targets } from '@/types/profile';
+import DayDial from './DayDial';
 import NutrientBar, { fmtAmount } from './NutrientBar';
 
 /** A second tick is drawn only when it sits clearly apart from the main one: at least 5% of the main figure below it. A typed override can land a gram away. */
@@ -93,21 +94,38 @@ function useFold(key: string): [boolean, (e: SyntheticEvent) => void] {
   return [open, toggle];
 }
 
-/** The two figures that answer "what can I still eat today", in large type. */
-function Headline({ totals, targets }: { totals: DayTotals; targets: Targets }) {
+/** What can still be eaten today: the energy on the dial, the protein on a bar under it. */
+function Headline({ totals, targets, byMeal }: { totals: DayTotals; targets: Targets; byMeal: Record<MealGroup, DayTotals> }) {
+  const energy = reading('energyKcal', totals, targets.energyKcal);
+  const protein = reading('proteinG', totals, targets.proteinG);
   return (
-    <div className="grid grid-cols-2 gap-2">
-      <Big k="energyKcal" totals={totals} target={targets.energyKcal} />
-      <Big k="proteinG" totals={totals} target={targets.proteinG} />
-    </div>
+    <>
+      <div data-testid="headline-energyKcal" className="relative mx-auto max-w-[19rem]">
+        <DayDial byMeal={byMeal} target={targets.energyKcal} />
+        <div className="absolute inset-x-0 top-[36%] text-center">
+          <p className={`figure leading-none ${energy.main.length > 6 ? 'text-3xl' : 'text-[2.6rem]'}`}>{energy.main}</p>
+          <p className="mx-auto mt-1 max-w-[9rem] text-sm leading-tight">{energy.word}</p>
+        </div>
+        <p className="absolute inset-x-0 bottom-0 text-center text-xs text-slate-600 dark:text-slate-400">{energy.of}</p>
+      </div>
+      <div data-testid="headline-proteinG">
+        <p className="flex items-baseline justify-between gap-2">
+          <span className="text-sm"><span className="figure text-xl">{protein.main}</span>{` ${protein.word}`}</span>
+          <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">{protein.of}</span>
+        </p>
+        <div aria-hidden="true" className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div className={`h-full rounded-full ${protein.reached ? 'bg-emerald-700 dark:bg-emerald-500' : 'bg-sky-700 dark:bg-sky-500'}`} style={{ width: `${protein.pct}%` }} />
+        </div>
+      </div>
+    </>
   );
 }
 
 /**
- * One headline figure. "Left" is only said when the day's total is complete: with a food whose figure is unknown, what
- * is left is less than the sum says, by an amount nobody knows, so what has been counted is shown instead.
+ * One headline figure in words. "Left" is only said when the day's total is complete: with a food whose figure is
+ * unknown, what is left is less than the sum says, by an amount nobody knows, so what has been counted is shown instead.
  */
-function Big({ k, totals, target }: { k: 'energyKcal' | 'proteinG'; totals: DayTotals; target: number }) {
+function reading(k: 'energyKcal' | 'proteinG', totals: DayTotals, target: number) {
   const { unit } = NUTRIENT_LABEL[k];
   const energy = k === 'energyKcal';
   const v = totals.entryCount === 0 ? 0 : totals.nutrients[k];
@@ -122,17 +140,12 @@ function Big({ k, totals, target }: { k: 'energyKcal' | 'proteinG'; totals: DayT
       : left >= 0
         ? energy ? 'kcal left' : `${unit} protein to go`
         : energy ? 'kcal over' : `${unit} protein, target reached`;
-  const pct = known && target > 0 ? Math.min(100, (v / target) * 100) : 0;
-  return (
-    <div data-testid={`headline-${k}`} className="rounded-xl border border-slate-300 dark:border-slate-700 p-3">
-      <p className="text-3xl font-bold tabular-nums">{main}</p>
-      <p className="text-sm">{word}</p>
-      <div aria-hidden="true" className="mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-800">
-        <div className={`h-2 rounded-full ${!energy && known && v >= target ? 'bg-emerald-700 dark:bg-emerald-500' : 'bg-sky-700 dark:bg-sky-500'}`} style={{ width: `${pct}%` }} />
-      </div>
-      <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{`${known ? fmtAmount(v) : '?'} of ${fmtAmount(target)} ${unit}`}</p>
-    </div>
-  );
+  return {
+    main, word,
+    of: `${known ? fmtAmount(v) : '?'} of ${fmtAmount(target)} ${unit}`,
+    reached: known && v >= target,
+    pct: known && target > 0 ? Math.min(100, (v / target) * 100) : 0,
+  };
 }
 
 /** The limits already passed, by name, so folding the bars away never hides one. */
@@ -160,7 +173,7 @@ export default function DayFigures({
   activityLevel,
   reportedDays,
   emptyText,
-  headline = false,
+  byMeal,
 }: {
   totals: DayTotals;
   targets: Targets;
@@ -169,8 +182,8 @@ export default function DayFigures({
   reportedDays?: number;
   /** Shown in place of the bars when nothing is logged. */
   emptyText: string;
-  /** Puts what is left of the energy and protein first, in large type, and folds the bars away under it. */
-  headline?: boolean;
+  /** The same day by meal. Given, what is left of the energy and protein comes first and the bars fold away under it. */
+  byMeal?: Record<MealGroup, DayTotals>;
 }) {
   // Per-viewer convenience only: these never decide whether the sentences or the bars exist, only whether they start open.
   const [open, toggle] = useFold(OPEN_KEY);
@@ -191,43 +204,48 @@ export default function DayFigures({
     );
   });
 
+  const provenance = (
+    <details data-testid="figures-provenance" open={open}>
+      <summary onClick={toggle} className="min-h-11 cursor-pointer py-3 text-sm text-slate-600 dark:text-slate-400">{PROVENANCE_SUMMARY}</summary>
+      <div className="space-y-2 pb-1">
+        {targets.isGeneric && <p className="text-xs text-slate-600 dark:text-slate-400">Targets use general adult guidelines until your profile is set up.</p>}
+        <p data-testid="energy-source" className="text-xs text-slate-600 dark:text-slate-400">
+          {energySourceSentence(targets.basis, activityLevel, reportedDays, targets.isGeneric)}
+        </p>
+        <p data-testid="own-targets-note" className="text-xs text-slate-600 dark:text-slate-400">
+          {ownTargetsNote(targets.basis, targets.isGeneric)} WHO advises at least 25 g
+          of fibre a day. Protein comes from two sources: EFSA&rsquo;s reference intake of 0.83 g
+          per kg of body weight, and for people who exercise, the International Society of Sports Nutrition&rsquo;s range of 1.4 to 2.0 g
+          per kg, within which this app uses the middle, 1.7 g, and the top, 2.0 g, when your goal is to lose weight. The sodium, saturated fat and added sugar limits are WHO&rsquo;s. You can change any
+          target in Settings.
+        </p>
+      </div>
+    </details>
+  );
+  if (!byMeal) return <div className="space-y-3">{totals.entryCount === 0 ? <p className="text-base">{emptyText}</p> : bars}{provenance}</div>;
+
   return (
-    <div className="space-y-3">
-      {headline && <Headline totals={totals} targets={targets} />}
+    <section aria-label="The day so far" className="space-y-3 card">
+      <Headline totals={totals} targets={targets} byMeal={byMeal} />
       {totals.entryCount === 0 ? (
-        <p className="text-base">{emptyText}</p>
-      ) : !headline ? (
-        bars
+        <>
+          <p className="text-sm">{emptyText}</p>
+          {provenance}
+        </>
       ) : (
         <>
           {over.length > 0 && (
-            <p data-testid="over-limits" className="rounded-lg border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
+            <p data-testid="over-limits" className="rounded-xl bg-amber-100 dark:bg-amber-950 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
               {`Over the day’s limit: ${over.join(', ')}.`}
             </p>
           )}
           <details data-testid="all-bars" open={barsOpen}>
-            <summary onClick={toggleBars} className="min-h-11 cursor-pointer py-2 text-sm">Fibre, salt, fat and sugar</summary>
-            <div className="space-y-3 pb-1">{bars}</div>
+            <summary onClick={toggleBars} className="min-h-11 cursor-pointer py-3 text-sm">Fibre, salt, fat and sugar</summary>
+            <div className="space-y-4 pb-1">{bars}</div>
           </details>
+          {provenance}
         </>
       )}
-
-      <details data-testid="figures-provenance" open={open}>
-        <summary onClick={toggle} className="min-h-11 cursor-pointer py-2 text-xs text-slate-600 dark:text-slate-400">{PROVENANCE_SUMMARY}</summary>
-        <div className="space-y-2 pb-1">
-          {targets.isGeneric && <p className="text-xs text-slate-600 dark:text-slate-400">Targets use general adult guidelines until your profile is set up.</p>}
-          <p data-testid="energy-source" className="text-xs text-slate-600 dark:text-slate-400">
-            {energySourceSentence(targets.basis, activityLevel, reportedDays, targets.isGeneric)}
-          </p>
-          <p data-testid="own-targets-note" className="text-xs text-slate-600 dark:text-slate-400">
-            {ownTargetsNote(targets.basis, targets.isGeneric)} WHO advises at least 25 g
-            of fibre a day. Protein comes from two sources: EFSA&rsquo;s reference intake of 0.83 g
-            per kg of body weight, and for people who exercise, the International Society of Sports Nutrition&rsquo;s range of 1.4 to 2.0 g
-            per kg, within which this app uses the middle, 1.7 g, and the top, 2.0 g, when your goal is to lose weight. The sodium, saturated fat and added sugar limits are WHO&rsquo;s. You can change any
-            target in Settings.
-          </p>
-        </div>
-      </details>
-    </div>
+    </section>
   );
 }
