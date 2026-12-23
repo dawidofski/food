@@ -27,15 +27,15 @@ const say = (s) => console.log(`${new Date().toISOString().slice(11, 19)} ${s}`)
 const logs = () => adb('logcat', '-d', '-s', 'FoodDiary', 'AndroidRuntime', 'ActivityTaskManager');
 const shot = (name) => writeFileSync(`${out}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }));
 
-/** A crash of the app. The phone's own tools have theirs. */
-const CRASH = /FATAL EXCEPTION[^\n]*\n[^\n]*Process: app\.fooddiary/;
+/** A crash or a hang of the app. The phone's own tools have theirs. */
+const CRASH = /FATAL EXCEPTION[^\n]*\n[^\n]*Process: app\.fooddiary|ANR in app\.fooddiary/;
 const wrong = [];
 /** Starts the log anew, keeping what it said and noticing a crash in it. */
 let kept = '';
 function clearLog() {
   const said = quiet(() => adb('logcat', '-d'));
   kept += said;
-  if (CRASH.test(said)) wrong.push('something crashed, see log.txt');
+  if (CRASH.test(said)) wrong.push('the app crashed or hung, see log.txt');
   adb('logcat', '-c');
 }
 /** Goes on after a failure, so one run shows everything that is wrong. */
@@ -104,14 +104,17 @@ const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP
 /** Presses something in one of Android's own windows, by what is written on it. */
 /** Presses what says this, wherever it is on the screen; with `lower` it moves the page up until it is seen. */
 async function tap(pattern, seconds = 20, lower = false) {
+  let before = '';
   const bounds = await until(`${pattern} on the screen`, () => {
     quiet(() => sh('uiautomator dump /sdcard/ui.xml'));
     const xml = quiet(() => sh('cat /sdcard/ui.xml'));
     for (const node of xml.match(/<node [^>]*>/g) ?? []) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
-      // What is cut off by the bottom edge is not pressed: the finger would land on the phone's own bar.
-      if (b && words.some((w) => pattern.test(w)) && (!lower || (+b[4] < 2310 && +b[4] - b[2] > 60))) return b.slice(1).map(Number);
+      if (!b || !words.some((w) => pattern.test(w))) continue;
+      // Low on the screen it may lie under the app's own bar, so the page is moved up first, until it moves no further.
+      if (!lower || +b[4] < 2050 || b[0] === before) return b.slice(1).map(Number);
+      before = b[0];
     }
     if (lower) sh('input swipe 540 1700 540 1100 400');
     return null;
@@ -119,6 +122,8 @@ async function tap(pattern, seconds = 20, lower = false) {
   sh(`input tap ${(bounds[0] + bounds[2]) >> 1} ${(bounds[1] + bounds[3]) >> 1}`);
 }
 
+// A hung home screen would otherwise put its window over the app. The log still says it, and the app's own is looked for.
+sh('settings put global hide_error_dialogs 1');
 say(`installed ${install(debugApk)}`);
 quiet(() => sh(`appwidget grantbind --package ${APP} --user 0`));
 quiet(() => sh('settings put system screen_off_timeout 1800000'));
@@ -367,7 +372,7 @@ await check('it draws a widget', async () => {
   shot('13-release-widget');
   if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
 });
-await check('nothing crashed', async () => { if (CRASH.test(adb('logcat', '-d'))) throw new Error('FATAL EXCEPTION'); });
+await check('nothing crashed', async () => { if (CRASH.test(adb('logcat', '-d'))) throw new Error('the app crashed or hung'); });
 
 clearLog();
 writeFileSync(`${out}/log.txt`, kept);
