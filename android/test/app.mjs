@@ -55,6 +55,7 @@ async function check(name, f) {
     wrong.push(name);
     say(`WRONG ${name}: ${e instanceof Error ? e.message : e}`);
     quiet(() => shot(`wrong-${wrong.length}`));
+    quiet(() => writeFileSync(`${out}/wrong-${wrong.length}.xml`, sh('cat /sdcard/ui.xml')));
   }
 }
 async function until(what, f, seconds = 30) {
@@ -105,22 +106,31 @@ const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP
 /** Presses what says this, wherever it is on the screen; with `lower` it moves the page up until it is seen. */
 async function tap(pattern, seconds = 20, lower = false) {
   let before = '';
-  const bounds = await until(`${pattern} on the screen`, () => {
+  let still = 0;
+  const bounds = await until(`${pattern} on the screen`, async () => {
     quiet(() => sh('uiautomator dump /sdcard/ui.xml'));
     const xml = quiet(() => sh('cat /sdcard/ui.xml'));
     for (const node of xml.match(/<node [^>]*>/g) ?? []) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
       if (!b || !words.some((w) => pattern.test(w))) continue;
-      // Pressed only where it was found twice, so not while the page still moves. Low on the screen it may lie under the
-      // app's own bar, so there the page is moved up between the two, until it moves no further.
-      if (!lower || b[0] === before) return b.slice(1).map(Number);
+      if (!lower) return b.slice(1).map(Number);
+      // Not pressed while the page still moves. Low on the screen it may lie under the app's own bar, so there the page
+      // is moved up until it moves no further; Android tells of the new place only a while after.
+      still = b[0] === before ? still + 1 : 0;
       before = b[0];
-      if (+b[4] < 2050) return null;
+      const low = +b[4] >= 2050;
+      if (still >= (low ? 2 : 1)) return b.slice(1).map(Number);
+      if (!low) return null;
+      break;
     }
-    if (lower) sh('input swipe 540 1700 540 1100 400');
+    if (lower) {
+      sh('input swipe 540 1700 540 1100 400');
+      await sleep(2000);
+    }
     return null;
   }, seconds);
+  if (lower) say(`      pressing ${pattern} at ${bounds}`);
   sh(`input tap ${(bounds[0] + bounds[2]) >> 1} ${(bounds[1] + bounds[3]) >> 1}`);
 }
 
@@ -357,7 +367,7 @@ say(`installed ${install(releaseApk)}`);
 open();
 await check('the version people install starts and speaks with the page', () => until('the widgets being told', () => /FoodDiary: the widgets were told about/.test(logs()), 60));
 await check('it reads Health Connect', async () => {
-  await tap(/^skip for now$/i, 40, true);
+  await tap(/^skip for now$/i, 60, true);
   await tap(/^connect$/i);
   await until('the reading', () => /FoodDiary: read \d+ days/.test(logs()));
   return /read \d+ days.*/.exec(logs())[0];
@@ -366,8 +376,8 @@ await sleep(2000);
 shot('12-release');
 await check('it draws a widget', async () => {
   await tap(/^settings$/i);
-  await tap(/^widgets on your home screen$/i, 40, true);
-  await tap(/^add whole day to the home screen$/i, 40, true);
+  await tap(/^widgets on your home screen$/i, 60, true);
+  await tap(/^add whole day to the home screen$/i, 60, true);
   await tap(/^add (automatically|to home screen)$/i);
   sh('input keyevent HOME');
   await until('the widget', () => spoken().length > 0);
