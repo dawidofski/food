@@ -41,6 +41,20 @@ export const TARGET_DIRECTION: Record<DirectedNutrient, TargetDirection> = {
   vitaminDUg: 'floor',
   vitaminB12Ug: 'floor',
   folateUg: 'floor',
+  vitaminAUg: 'floor',
+  vitaminEMg: 'floor',
+  vitaminKUg: 'floor',
+  thiaminMg: 'floor',
+  riboflavinMg: 'floor',
+  niacinMg: 'floor',
+  vitaminB6Mg: 'floor',
+  cholineMg: 'floor',
+  phosphorusMg: 'floor',
+  seleniumUg: 'floor',
+  copperMg: 'floor',
+  epaDhaMg: 'floor',
+  alaG: 'floor',
+  caffeineMg: 'ceiling',
 };
 
 export function directionOf(key: DirectedNutrient): TargetDirection {

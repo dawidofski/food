@@ -1,5 +1,4 @@
 import { dailyKcalForRate } from '@/domain/goalConversion';
-import type { NutrientKey } from '@/types/nutrients';
 import type { ActivityLevel, Goal, GoalCap, Profile, Sex, Targets } from '@/types/profile';
 
 export const ACTIVITY_FACTORS: Record<ActivityLevel, number> = {
@@ -47,46 +46,6 @@ const SODIUM_MG = 2000; // WHO
 const PROTEIN_EFSA_PRI_G_PER_KG = 0.83;
 const PROTEIN_ISSN_MID_G_PER_KG = 1.7;
 const PROTEIN_ISSN_TOP_G_PER_KG = 2.0;
-
-type MicroRef = Partial<Record<NutrientKey, number>>;
-
-/**
- * Adult reference values from EFSA's Summary of Dietary Reference Values (January 2017 consolidated table): PRIs, and AIs
- * for magnesium, potassium, vitamin D and vitamin B12. Population planning values, not personal requirements. Calcium is
- * the 25-and-over band, a woman's iron is the premenopausal PRI, and zinc is the PRI at a phytate intake of 600 mg/d (the
- * app cannot know the real one). Age is not modelled. 'unspecified' takes the HIGHER iron reference and the LOWER of the
- * two for every other nutrient, so no gap is announced that only one sex's figure would produce. Table, column and
- * limits are recorded in the design document's verification log.
- */
-const MICRO_MALE: MicroRef = {
-  calciumMg: 950, ironMg: 11, magnesiumMg: 350, zincMg: 11.7, vitaminCMg: 110, vitaminDUg: 15,
-  vitaminB12Ug: 4, folateUg: 330, potassiumMg: 3500,
-};
-const MICRO_FEMALE: MicroRef = {
-  calciumMg: 950, ironMg: 16, magnesiumMg: 300, zincMg: 9.3, vitaminCMg: 95, vitaminDUg: 15,
-  vitaminB12Ug: 4, folateUg: 330, potassiumMg: 3500,
-};
-
-/**
- * Which kind of EFSA value each reference is. A PRI covers nearly everyone's needs; an AI is set when the evidence cannot
- * support a PRI, so it is a best estimate. Kind assignment follows EFSA's opinions (see the verification log).
- */
-export const MICRO_KIND: Partial<Record<NutrientKey, 'PRI' | 'AI'>> = {
-  calciumMg: 'PRI', ironMg: 'PRI', zincMg: 'PRI', vitaminCMg: 'PRI', folateUg: 'PRI',
-  magnesiumMg: 'AI', potassiumMg: 'AI', vitaminDUg: 'AI', vitaminB12Ug: 'AI',
-};
-
-function microsFor(sex: Sex): MicroRef {
-  if (sex === 'male') return { ...MICRO_MALE };
-  if (sex === 'female') return { ...MICRO_FEMALE };
-  const out: MicroRef = {};
-  for (const k of Object.keys(MICRO_MALE) as NutrientKey[]) {
-    const a = MICRO_MALE[k]!;
-    const b = MICRO_FEMALE[k]!;
-    out[k] = k === 'ironMg' ? Math.max(a, b) : Math.min(a, b);
-  }
-  return out;
-}
 
 function isPositive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0;
@@ -210,7 +169,7 @@ function derive(
   // A deficit computed from a stranger's expenditure is meaningless, so the generic basis is not goal-adjusted.
   const adjusted = isGeneric ? { energy: maintenance } : applyGoal(maintenance, rmr, goal);
   // Everything expressed by its source as a share of energy INTAKE follows the adjusted energy (a tighter intake carries
-  // a tighter absolute allowance). Sodium and the micronutrients are absolute amounts and never move.
+  // a tighter absolute allowance). Sodium is an absolute amount and never moves.
   const energy = adjusted.energy;
   // The generic basis's 'light' activity level is a convenience for the energy formula, not a claim that anyone exercises.
   // The ISSN range is stated for exercising individuals, so for a person the app knows nothing about, protein takes
@@ -231,7 +190,6 @@ function derive(
     proteinFloorG: Math.round(PROTEIN_EFSA_PRI_G_PER_KG * weightKg),
     ...sharesOfEnergy(energy),
     sodiumMg: SODIUM_MG,
-    micronutrients: microsFor(sex),
     isGeneric,
     ...(adjusted.capped ? { goalCapped: adjusted.capped } : {}),
     basis: { protein: exercises ? 'issn-range' : 'efsa-pri', energy: bf !== undefined ? 'katch-mcardle' : 'mifflin', expenditure: reported !== undefined ? 'reported' : 'formula' },

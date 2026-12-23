@@ -65,7 +65,7 @@ describe('the diary shows one day whole', () => {
     await show();
     const figures = screen.getByTestId('figures-provenance');
     const breakfast = screen.getByTestId('meal-breakfast');
-    const health = screen.getByText('Sleep, steps and energy burned');
+    const health = await screen.findByTestId('day-tiles');
     // DOCUMENT_POSITION_FOLLOWING: the second argument comes after the first.
     expect(figures.compareDocumentPosition(breakfast) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(breakfast.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

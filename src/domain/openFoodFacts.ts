@@ -29,7 +29,8 @@ export type { OffProduct };
 export type OffLookupResult =
   | { kind: 'found'; product: OffProduct }
   | { kind: 'not-found' }
-  | { kind: 'unusable'; reason: string };
+  /** `name` when it has one: enough to recognise a supplement by, though not to log a food. */
+  | { kind: 'unusable'; reason: string; name?: string };
 
 /**
  * The only nutrients read from Open Food Facts, and what each one's field means.
@@ -234,7 +235,7 @@ export function mapOffPayload(raw: unknown, fetchedAtISO: string): OffLookupResu
 
   const nutriments = isObj(product['nutriments']) ? product['nutriments'] : {};
   const basis = basisOf(product);
-  if (!basis.ok) return { kind: 'unusable', reason: basis.reason };
+  if (!basis.ok) return { kind: 'unusable', reason: basis.reason, name };
 
   const per100g: NutrientSet = {};
   const missing: string[] = [];
@@ -250,12 +251,13 @@ export function mapOffPayload(raw: unknown, fetchedAtISO: string): OffLookupResu
       return {
         kind: 'unusable',
         reason: `Open Food Facts records ${label} for this product as a figure this app will not accept (${v} per 100). Nothing has been imported.`,
+        name,
       };
     }
     per100g[key] = scaled;
   }
   if (Object.keys(per100g).length === 0) {
-    return { kind: 'unusable', reason: 'Open Food Facts holds this product but no nutrition figures this app can use.' };
+    return { kind: 'unusable', reason: 'Open Food Facts holds this product but no nutrition figures this app can use.', name };
   }
 
   const categories = tags(product['categories_tags']).map((t) => t.toLowerCase());

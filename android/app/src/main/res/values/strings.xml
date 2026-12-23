@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Food Diary Health</string>
-    <string name="why">This helper reads your steps, sleep and weight from Health Connect for the last 30 days, and opens Food Diary with them.\n\nIt cannot use the internet and changes nothing in Health Connect. The figures go to Food Diary in your browser, on this phone.</string>
+    <string name="why">This app reads your steps, sleep, walks and workouts, energy, heart rate and body measurements from Health Connect for the last 30 days, and opens Food Diary with them.\n\nIt cannot use the internet and changes nothing in Health Connect. The figures go to Food Diary in your browser, on this phone.</string>
     <string name="allow">Continue</string>
     <string name="settings">Open Health Connect</string>
     <string name="refused">Without permission there is nothing to read. If Android no longer asks, open Health Connect, App permissions, Food Diary Health, and allow it there.</string>

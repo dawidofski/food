@@ -49,5 +49,6 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk food-diary-health.apk
           gh release view health-helper > /dev/null 2>&1 \
-            || gh release create health-helper --title 'Food Diary Health helper' --notes 'Reads steps, sleep and weight from Health Connect and opens Food Diary with them. Android 9 or newer.' --latest=false
+            || gh release create health-helper --title 'Food Diary Health helper' --notes 'Reads steps, sleep, walks, energy, heart rate and body measurements from Health Connect and opens Food Diary with them. Android 9 or newer.' --latest=false
+          gh release edit health-helper --notes 'Reads steps, sleep, walks, energy, heart rate and body measurements from Health Connect and opens Food Diary with them. Android 9 or newer.'
           gh release upload health-helper food-diary-health.apk --clobber

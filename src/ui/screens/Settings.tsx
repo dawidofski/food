@@ -115,9 +115,10 @@ function AiSettings() {
             from it. <strong>The photograph itself is sent to DeepSeek</strong>, a third party outside your
             device, and is handled under their data policy. A photograph can show more than you intend: what
             is behind the packet, your hand, your kitchen. Point it at the label and nothing else.
+            Adding a supplement offers the same button, and reads the amounts per dose.
           </p>
           <p className="text-sm">
-            It reads only the per 100 g or per 100 ml column, never a per-serving one, because mixing the two
+            From a food packet it reads only the per 100 g or per 100 ml column, never a per-serving one, because mixing the two
             would be wrong by the serving ratio. A figure the label does not print is left blank, never zero.
             Every figure is shown to you to check, and the food is saved as one of your own, marked
             self-reported, exactly as if you had typed it in.
@@ -244,7 +245,8 @@ function BarcodeSettings() {
         <strong>What a lookup sends:</strong> only the barcode, and nothing else. Your diary, your profile, your
         targets and your totals are not sent, and nothing that identifies you goes with the request &mdash; no
         account, no key, no cookie and no name. Each scan is one request. Products you have scanned are kept on this device so the
-        same barcode is never asked for twice, and they are removed when you erase everything.
+        same barcode is never asked for twice, and they are removed when you erase everything. A supplement you scan is looked up
+        the same way, for its name only; it is remembered by its barcode once you save it.
       </p>
       <ul className="list-disc space-y-1 pl-5 text-sm">
         <li>

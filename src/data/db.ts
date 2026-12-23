@@ -1,7 +1,8 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Batch, CustomFood, DiaryEntry } from '@/types/diary';
 import type { OffProduct } from '@/types/food';
-import type { HealthDay, Workout } from '@/types/health';
+import { HEALTH_FIGURES, HEALTH_MAX, type Activity, type HealthDay, type Workout } from '@/types/health';
+import type { Supplement, SupplementDose } from '@/types/supplement';
 import type { SavedMeal } from '@/domain/savedMeals';
 import type { Profile } from '@/types/profile';
 
@@ -27,6 +28,12 @@ interface FoodDiaryDB extends DBSchema {
   healthDays: { key: string; value: HealthDay };
   /** Workouts read from Hevy. */
   workouts: { key: string; value: Workout };
+  /** Walks, runs and other exercise read from Health Connect. */
+  activities: { key: string; value: Activity };
+  /** What the owner takes, with the amounts on its label. */
+  supplements: { key: string; value: Supplement };
+  /** What was taken of each on each day, with the amounts as they were then. */
+  supplementDoses: { key: string; value: SupplementDose };
   /** Meals the owner named so they can log them again. Refs only: the foods are looked up fresh each time. */
   savedMeals: { key: string; value: SavedMeal };
   /**
@@ -56,12 +63,12 @@ export type StoredFileHandle = {
 
 const DB_NAME = 'food-diary';
 /**
- * 2 adds `offProducts`; 3 adds `healthDays`; 4 adds `savedMeals`; 5 adds `fileHandles`; 6 adds `workouts`. Raise this for EVERY store added: `upgrade` runs only when the stored version is below it,
+ * 2 adds `offProducts`; 3 adds `healthDays`; 4 adds `savedMeals`; 5 adds `fileHandles`; 6 adds `workouts`; 7 adds `activities`, `supplements` and `supplementDoses`. Raise this for EVERY store added: `upgrade` runs only when the stored version is below it,
  * and `create` below is written to add whatever is missing, so an old database gains the new store and a fresh one
  * gets everything. The repair path in `open()` relies on `create` being safe to call on a database that already
  * holds some of the stores.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 /** Every localStorage key this app writes MUST go through `lsKey`, so `eraseEverything` can find it. */
 export const LS_PREFIX = 'fd.';
 export const lsKey = (name: string): string => `${LS_PREFIX}${name}`;
@@ -69,7 +76,7 @@ const PROFILE_KEY = lsKey('profile');
 
 let dbPromise: Promise<IDBPDatabase<FoodDiaryDB>> | null = null;
 
-const STORES = ['entries', 'customFoods', 'batches', 'offProducts', 'healthDays', 'savedMeals', 'fileHandles', 'workouts'] as const;
+const STORES = ['entries', 'customFoods', 'batches', 'offProducts', 'healthDays', 'savedMeals', 'fileHandles', 'workouts', 'activities', 'supplements', 'supplementDoses'] as const;
 
 /** Adds whatever is missing, so it serves a fresh database, a version upgrade and the repair in `open()` alike. */
 function create(d: IDBPDatabase<FoodDiaryDB>): void {
@@ -85,7 +92,9 @@ function create(d: IDBPDatabase<FoodDiaryDB>): void {
   if (!d.objectStoreNames.contains('healthDays')) d.createObjectStore('healthDays', { keyPath: 'date' });
   if (!d.objectStoreNames.contains('savedMeals')) d.createObjectStore('savedMeals', { keyPath: 'id' });
   if (!d.objectStoreNames.contains('fileHandles')) d.createObjectStore('fileHandles', { keyPath: 'id' });
-  if (!d.objectStoreNames.contains('workouts')) d.createObjectStore('workouts', { keyPath: 'id' });
+  for (const s of ['workouts', 'activities', 'supplements', 'supplementDoses'] as const) {
+    if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
+  }
 }
 
 function missingStores(d: IDBPDatabase<FoodDiaryDB>): string[] {
@@ -445,8 +454,6 @@ export async function deleteOffProduct(barcode: string): Promise<void> {
  * One row per local day, keyed by `date`, beside the diary and not inside it: a day can have sleep recorded and no
  * food logged at all. Absent means unknown, so a figure that was not given is never stored as 0.
  */
-const HEALTH_FIGURES = ['sleepScore', 'sleepMinutes', 'steps', 'energyBurnedKcal'] as const;
-
 /** Throws on anything that is not a real figure in range, and on any key it does not know. */
 function validatedHealthDay(d: HealthDay): HealthDay {
   if (typeof d.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) {
@@ -454,7 +461,7 @@ function validatedHealthDay(d: HealthDay): HealthDay {
   }
   // A misspelt key must not fall through to an all-absent record, which would delete the day.
   for (const k of Object.keys(d)) {
-    if (k !== 'date' && !(HEALTH_FIGURES as readonly string[]).includes(k)) {
+    if (k !== 'date' && k !== 'typed' && !(HEALTH_FIGURES as readonly string[]).includes(k)) {
       throw new RangeError(`healthDay has an unknown key: ${k}`);
     }
   }
@@ -464,11 +471,12 @@ function validatedHealthDay(d: HealthDay): HealthDay {
     if (v === undefined) continue;
     if (typeof v !== 'number' || !Number.isFinite(v)) throw new RangeError(`healthDay.${k} is not finite`);
     if (v < 0) throw new RangeError(`healthDay.${k} is below 0`);
-    if (k === 'sleepScore' && v > 100) throw new RangeError('healthDay.sleepScore is above 100');
-    if (k === 'sleepMinutes' && v > 1440) throw new RangeError('healthDay.sleepMinutes is above a day');
+    if (v > HEALTH_MAX[k]) throw new RangeError(`healthDay.${k} is above ${HEALTH_MAX[k]}`);
     row[k] = v;
   }
-  return row;
+  if (d.typed !== undefined && !(Array.isArray(d.typed) && d.typed.every((k) => HEALTH_FIGURES.includes(k)))) throw new RangeError('healthDay.typed names something that is not a figure');
+  const typed = (d.typed ?? []).filter((k) => row[k] !== undefined);
+  return typed.length > 0 ? { ...row, typed } : row;
 }
 
 /** Validates and writes. A record with every figure absent deletes the row rather than storing an empty one. */
@@ -499,13 +507,15 @@ export async function healthDaysBetween(fromDayKey: string, toDayKey: string): P
 
 /**
  * Writes the given figures into their days in ONE transaction, leaving every other figure of those days as it is. For
- * an import: a file with only steps must not clear a sleep score.
+ * an import: a file with only steps must not clear a sleep score. A figure typed by hand stays as it was typed.
  */
 export async function mergeHealthDays(days: HealthDay[]): Promise<void> {
   const rows = days.map(validatedHealthDay);
   const tx = (await db()).transaction('healthDays', 'readwrite');
   for (const row of rows) {
-    const next = { ...(await tx.store.get(row.date)), ...row };
+    const held = await tx.store.get(row.date);
+    const next = { ...held, ...row };
+    for (const k of held?.typed ?? []) next[k] = held![k]!;
     if (HEALTH_FIGURES.some((k) => next[k] !== undefined)) await tx.store.put(next);
   }
   await tx.done;
@@ -530,6 +540,69 @@ export async function saveWorkouts(put: Workout[], removeIds: string[] = []): Pr
     throw err;
   }
   await tx.done;
+}
+
+// ---- activities ----
+
+/** The activities that started in [fromISO, toISO], oldest first. */
+export async function activitiesBetween(fromISO: string, toISO: string): Promise<Activity[]> {
+  const rows = await (await db()).getAll('activities');
+  return rows.filter((a) => a.startAt >= fromISO && a.startAt <= toISO).sort((a, b) => (a.startAt < b.startAt ? -1 : 1));
+}
+
+export async function allActivities(): Promise<Activity[]> {
+  return (await db()).getAll('activities');
+}
+
+export async function putActivities(rows: Activity[]): Promise<void> {
+  const tx = (await db()).transaction('activities', 'readwrite');
+  for (const a of rows) await tx.store.put({ ...a, startAt: normaliseAt(a.startAt), endAt: normaliseAt(a.endAt) });
+  await tx.done;
+}
+
+// ---- supplements ----
+
+export async function putSupplement(s: Supplement): Promise<void> {
+  if (s.name.trim() === '') throw new RangeError('supplement has no name');
+  assertFiniteNumber('supplement usual', s.usual);
+  assertFiniteValues('supplement amounts', s.amounts);
+  await (await db()).put('supplements', s);
+}
+
+export async function allSupplements(): Promise<Supplement[]> {
+  return (await db()).getAll('supplements');
+}
+
+/** Removes the supplement. What was already taken keeps its own copy of the amounts and stays. */
+export async function deleteSupplement(id: string): Promise<void> {
+  await (await db()).delete('supplements', id);
+}
+
+export const doseId = (date: string, supplementId: string): string => `${date}|${supplementId}`;
+
+/** A dose as it is kept: the supplement's amounts as they are at this moment. */
+export const doseOf = (date: string, s: Supplement, units: number): SupplementDose => ({
+  id: doseId(date, s.id), date, supplementId: s.id, name: s.name, unit: s.unit, units, amounts: { ...s.amounts }, ...(s.everyDays ? { everyDays: s.everyDays } : {}),
+});
+
+/** Sets how many units of a supplement were taken on a day; none removes the row. */
+export async function setDose(date: string, s: Supplement, units: number): Promise<void> {
+  assertFiniteNumber('dose units', units);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RangeError(`dose date is not a day key: ${date}`);
+  const d = await db();
+  const id = doseId(date, s.id);
+  if (units <= 0) return void (await d.delete('supplementDoses', id));
+  await d.put('supplementDoses', doseOf(date, s, units));
+}
+
+/** Everything taken from one day to another, both included. */
+export async function dosesBetween(fromDayKey: string, toDayKey: string): Promise<SupplementDose[]> {
+  if (fromDayKey > toDayKey) return [];
+  return (await db()).getAll('supplementDoses', IDBKeyRange.bound(`${fromDayKey}|`, `${toDayKey}|\uffff`));
+}
+
+export async function allDoses(): Promise<SupplementDose[]> {
+  return (await db()).getAll('supplementDoses');
 }
 
 // ---- profile (localStorage) ----
@@ -606,7 +679,7 @@ async function eraseStores(): Promise<void> {
 
 // ---- import (one transaction) ----
 
-export type ImportRows = { entries: DiaryEntry[]; customFoods: CustomFood[]; batches: Batch[]; healthDays: HealthDay[]; savedMeals: SavedMeal[]; workouts: Workout[] };
+export type ImportRows = { entries: DiaryEntry[]; customFoods: CustomFood[]; batches: Batch[]; healthDays: HealthDay[]; savedMeals: SavedMeal[]; workouts: Workout[]; activities: Activity[]; supplements: Supplement[]; supplementDoses: SupplementDose[] };
 
 /**
  * Writes already-validated rows to every store a backup carries, in ONE transaction, so an import lands whole or
@@ -628,6 +701,9 @@ const IMPORT_TARGETS: { [K in keyof ImportRows]: (typeof STORES)[number] } = {
   healthDays: 'healthDays',
   savedMeals: 'savedMeals',
   workouts: 'workouts',
+  activities: 'activities',
+  supplements: 'supplements',
+  supplementDoses: 'supplementDoses',
 };
 
 export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'replace'): Promise<{ added: number; skipped: number }> {
@@ -655,6 +731,9 @@ export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'repla
     for (const h of rows.healthDays) await put(tx.objectStore('healthDays'), h, h.date);
     for (const m of rows.savedMeals) await put(tx.objectStore('savedMeals'), m, m.id);
     for (const w of rows.workouts) await put(tx.objectStore('workouts'), w, w.id);
+    for (const a of rows.activities) await put(tx.objectStore('activities'), a, a.id);
+    for (const s of rows.supplements) await put(tx.objectStore('supplements'), s, s.id);
+    for (const s of rows.supplementDoses) await put(tx.objectStore('supplementDoses'), s, s.id);
   } catch (err) {
     safeAbort(tx);
     await done;

@@ -11,6 +11,9 @@ const LABEL: Record<NutrientKey, string> = {
   carbG: 'carbohydrate', sugarsG: 'sugars', addedSugarsG: 'added-sugar', fibreG: 'fibre', sodiumMg: 'sodium',
   potassiumMg: 'potassium', calciumMg: 'calcium', ironMg: 'iron', magnesiumMg: 'magnesium', zincMg: 'zinc',
   vitaminCMg: 'vitamin-C', vitaminDUg: 'vitamin-D', vitaminB12Ug: 'vitamin-B12', folateUg: 'folate',
+  vitaminAUg: 'vitamin-A', vitaminEMg: 'vitamin-E', vitaminKUg: 'vitamin-K', thiaminMg: 'vitamin-B1', riboflavinMg: 'vitamin-B2',
+  niacinMg: 'vitamin-B3', vitaminB6Mg: 'vitamin-B6', cholineMg: 'choline', phosphorusMg: 'phosphorus', seleniumUg: 'selenium',
+  copperMg: 'copper', epaDhaMg: 'omega-3', alaG: 'omega-3', caffeineMg: 'caffeine',
 };
 
 type Gate = { pass: false } | { pass: true; notes: string[] };

@@ -193,7 +193,7 @@ describe('weight goal', () => {
     const line = await screen.findByText(/shares of your energy target/i);
     expect(line.textContent).toMatch(/saturated fat, added sugars, trans fat and fibre/i);
     expect(line.textContent).toMatch(/move when your goal changes it/i);
-    expect(line.textContent).toMatch(/sodium and the micronutrient reference amounts are fixed amounts and do not move/i);
+    expect(line.textContent).toMatch(/sodium is a fixed amount and does not move/i);
   });
 
   // Amendment A3: the typed figure now moves the limits too, so the line no longer credits the goal with them.
@@ -202,7 +202,7 @@ describe('weight goal', () => {
     const line = await screen.findByText(/shares of your energy target, which is your own figure/i);
     expect(line.textContent).toMatch(/so your goal no longer moves them/i);
     expect(line.textContent).toMatch(/fibre never falls below 30 g/i);
-    expect(line.textContent).toMatch(/sodium and the micronutrient reference amounts are fixed amounts and do not move/i);
+    expect(line.textContent).toMatch(/sodium is a fixed amount and does not move/i);
     // The two claims the amendment made false: the goal did not set the energy behind them, and the typed figure does
     // not leave them behind.
     expect(line.textContent).not.toMatch(/shares of the energy your goal set|your goal has already moved them/i);

@@ -32,8 +32,14 @@ interface NutrientSpec {
   unit: string;
 }
 
-/** FNDDS nutrients -> dataset keys. addedSugarsG is absent on purpose: FNDDS has none, it comes from FPED. */
-const FNDDS_NUTRIENTS: Record<Exclude<NutrientKey, 'addedSugarsG'>, NutrientSpec> = {
+/** Keys that are not one FNDDS nutrient: added sugars come from FPED, EPA and DHA are two nutrients added together. */
+type OneNutrientKey = Exclude<NutrientKey, 'addedSugarsG' | 'epaDhaMg'>;
+
+/** EPA and DHA, reported in grams and kept in milligrams as one figure. Known only for a food where both are reported. */
+const EPA_DHA: readonly NutrientSpec[] = [{ nbr: '629', unit: 'G' }, { nbr: '621', unit: 'G' }];
+
+/** FNDDS nutrients -> dataset keys. */
+const FNDDS_NUTRIENTS: Record<OneNutrientKey, NutrientSpec> = {
   energyKcal: { nbr: '208', unit: 'KCAL' },
   proteinG: { nbr: '203', unit: 'G' },
   fatG: { nbr: '204', unit: 'G' },
@@ -52,6 +58,19 @@ const FNDDS_NUTRIENTS: Record<Exclude<NutrientKey, 'addedSugarsG'>, NutrientSpec
   vitaminDUg: { nbr: '328', unit: 'UG' },
   vitaminB12Ug: { nbr: '418', unit: 'UG' },
   folateUg: { nbr: '417', unit: 'UG' }, // Folate, total
+  vitaminAUg: { nbr: '320', unit: 'UG' }, // Retinol activity equivalents
+  vitaminEMg: { nbr: '323', unit: 'MG' }, // Alpha-tocopherol
+  vitaminKUg: { nbr: '430', unit: 'UG' }, // Phylloquinone
+  thiaminMg: { nbr: '404', unit: 'MG' },
+  riboflavinMg: { nbr: '405', unit: 'MG' },
+  niacinMg: { nbr: '406', unit: 'MG' }, // Preformed niacin only, without what the body makes from tryptophan
+  vitaminB6Mg: { nbr: '415', unit: 'MG' },
+  cholineMg: { nbr: '421', unit: 'MG' },
+  phosphorusMg: { nbr: '305', unit: 'MG' },
+  seleniumUg: { nbr: '317', unit: 'UG' },
+  copperMg: { nbr: '312', unit: 'MG' },
+  alaG: { nbr: '619', unit: 'G' }, // 18:3, nearly all of it alpha-linolenic acid
+  caffeineMg: { nbr: '262', unit: 'MG' },
 };
 
 type Row = Record<string, string>;
@@ -211,18 +230,33 @@ export async function buildFoodDb(inputDir: string, outDir: string): Promise<{ c
 
   // Resolve each wanted nutrient to the key used in food_nutrient, verifying the unit.
   const keyColumn = nutrientKeyColumn(nutrientRows, foodNutrientRows);
-  const keyByUsdaId = new Map<string, Exclude<NutrientKey, 'addedSugarsG'>>();
-  for (const [key, spec] of Object.entries(FNDDS_NUTRIENTS) as [Exclude<NutrientKey, 'addedSugarsG'>, NutrientSpec][]) {
+  const keyByUsdaId = new Map<string, OneNutrientKey>();
+  for (const [key, spec] of Object.entries(FNDDS_NUTRIENTS) as [OneNutrientKey, NutrientSpec][]) {
     const def = nutrientRows.find((n) => n['nutrient_nbr'] === spec.nbr);
     if (!def) continue; // this release does not define the nutrient: it stays unknown
     const unit = (def['unit_name'] ?? '').toUpperCase();
     if (unit !== spec.unit) throw new Error(`nutrient ${spec.nbr} (${key}) is reported in ${unit}, expected ${spec.unit}`);
     keyByUsdaId.set(def[keyColumn] ?? '', key);
   }
+  const omega3Ids = new Set<string>();
+  for (const spec of EPA_DHA) {
+    const def = nutrientRows.find((n) => n['nutrient_nbr'] === spec.nbr);
+    if (!def) continue;
+    if ((def['unit_name'] ?? '').toUpperCase() !== spec.unit) throw new Error(`nutrient ${spec.nbr} (epaDhaMg) is not reported in ${spec.unit}`);
+    omega3Ids.add(def[keyColumn] ?? '');
+  }
+  const omega3 = new Map<string, number[]>();
 
   const nutrientsByFdc = new Map<string, NutrientSet>();
   for (const fn of foodNutrientRows) {
-    const key = keyByUsdaId.get(need(fn, 'nutrient_id', 'food_nutrient.csv'));
+    const usdaId = need(fn, 'nutrient_id', 'food_nutrient.csv');
+    if (omega3Ids.has(usdaId)) {
+      const grams = num(fn['amount']);
+      const fdc = fn['fdc_id'] ?? '';
+      if (grams !== undefined) omega3.set(fdc, [...(omega3.get(fdc) ?? []), grams]);
+      continue;
+    }
+    const key = keyByUsdaId.get(usdaId);
     if (!key) continue;
     const amount = num(fn['amount']);
     if (amount === undefined) continue; // blank/invalid => unknown, never 0
@@ -256,6 +290,8 @@ export async function buildFoodDb(inputDir: string, outDir: string): Promise<{ c
     const fp = fped.get(foodCode);
     const nutrients: NutrientSet = { ...per100g };
     if (fp?.addedSugarsG !== undefined) nutrients.addedSugarsG = fp.addedSugarsG;
+    const parts = omega3.get(id);
+    if (parts?.length === EPA_DHA.length) nutrients.epaDhaMg = round((parts[0]! + parts[1]!) * 1000);
     const portions = (portionsByFdc.get(id) ?? [])
       .sort((a, b) => a.seq - b.seq)
       .filter((p, i, all) => all.findIndex((q) => q.label === p.label) === i)

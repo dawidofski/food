@@ -76,7 +76,7 @@ test('figures that arrive while a day is being filled in do not wipe what is typ
   await waitFor(() => expect(screen.getByLabelText('Steps')).toHaveValue(900));
   expect(screen.getByLabelText(/^Sleep score/)).toHaveValue(81);
   await press(/Save this day/);
-  await waitFor(async () => expect(await getHealthDay(today)).toEqual({ date: today, steps: 900, sleepMinutes: 420, sleepScore: 81 }));
+  await waitFor(async () => expect(await getHealthDay(today)).toEqual({ date: today, steps: 900, sleepMinutes: 420, sleepScore: 81, typed: ['sleepScore'] }));
 });
 
 describe('the Health Connect helper', () => {
@@ -85,7 +85,7 @@ describe('the Health Connect helper', () => {
   test('asks once, then takes figures in quietly', async () => {
     window.location.hash = send(100);
     render(<HealthLinkPrompt onStored={() => undefined} />);
-    expect(screen.getByTestId('health-link')).toHaveTextContent(/Take in steps/);
+    expect(screen.getByTestId('health-link')).toHaveTextContent(/Show your Samsung Health figures here/);
     expect(await getHealthDay(today)).toBeUndefined();
     await press('Yes');
     await waitFor(async () => expect((await getHealthDay(today))?.steps).toBe(100));

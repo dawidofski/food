@@ -110,7 +110,7 @@ export default function Goals({ reloadToken = 0, onBroughtIn }: { reloadToken?: 
           {...(steps && goals.stepsPerDay ? { share: steps.mean / goals.stepsPerDay } : {})}
         >
           {steps ? `Average of the ${plural(steps.days, 'day')} with a count, today left out.${goals.stepsPerDay ? ` Goal reached on ${counted.filter((d) => (d.steps ?? 0) >= goals.stepsPerDay!).length}.` : ''}` : undefined}
-          {partDay && ` ${fmtDay(`${partDay.date}T12:00:00`)} is left out because it was read before the day was over. Update from Health Connect to add it.`}
+          {partDay && ` ${fmtDay(`${partDay.date}T12:00:00`)} is left out because it was read before the day was over. It is added the next time Samsung Health is read.`}
         </Row>
         {(asleep || !sleep) && (
           <Row label="Sleep a night" text={asleep ? hoursText(asleep.mean) : 'None recorded'}>

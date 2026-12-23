@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { addEntry, eraseEverything, putHealthDay, putProfile } from '@/data/db';
-import { lastNDayKeys } from '@/domain/dayBoundary';
+import { useEffect, useState } from 'react';
+import { addEntry, entriesBetween, eraseEverything, getProfile, putHealthDay, putProfile } from '@/data/db';
+import { lastNDayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import { computeTargets } from '@/domain/targets';
 import type { Rule } from '@/rules/types';
 import type { DatasetFood } from '@/types/food';
@@ -10,8 +11,11 @@ import { defaultDeps, useEntryFlow, type FlowDeps } from '@/state/useEntryFlow';
 import ProfileSettings from '@/ui/screens/ProfileSettings';
 import type { DiaryEntry } from '@/types/diary';
 import type { ClassificationFlags } from '@/types/nutrients';
-import { directionOf } from '@/domain/targetDirection';
-import Missing, { MICRO_ORDER } from '@/ui/screens/Missing';
+import type { Profile } from '@/types/profile';
+import { loadReportedEnergy } from '@/data/reportedEnergy';
+import type { ReportedExpenditure } from '@/domain/expenditure';
+import { dayTotals } from '@/domain/totals';
+import DayFigures from '@/ui/components/DayFigures';
 import { ownerProfile } from '../fixtures/profile';
 
 beforeEach(async () => {
@@ -24,15 +28,10 @@ const flags: ClassificationFlags = {
   refinedGrain: false, vegetable: false, fruit: false, legume: false, oilyFish: false,
 };
 
-function daysAgo(n: number, hour = 12): string {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n, hour).toISOString();
-}
-
 async function seedEntry(over: Partial<DiaryEntry> = {}): Promise<void> {
   await addEntry({
     id: globalThis.crypto.randomUUID(),
-    at: daysAgo(0),
+    at: new Date().toISOString(),
     rawText: 'a meal',
     resolution: 'local',
     items: [{ source: 'dataset', foodId: 'x', grams: 100, classification: flags }],
@@ -47,64 +46,30 @@ async function seedEntry(over: Partial<DiaryEntry> = {}): Promise<void> {
   });
 }
 
-/** Six logged days (today and five before it): veg on three of them, none on three. The seventh day is empty. */
-async function seedWeek() {
-  for (let i = 0; i < 6; i++) {
-    const veg = i % 2 === 0 ? 1 : 0;
-    await seedEntry({ at: daysAgo(i), fped: { vegCupEq: veg, fruitCupEq: 0, wholeGrainOzEq: 0 } });
-  }
+/** The day's figures, loaded the way the diary loads them. */
+function Shown() {
+  const [got, setGot] = useState<{ entries: DiaryEntry[]; profile: Profile | null; reported: ReportedExpenditure | undefined } | null>(null);
+  useEffect(() => {
+    const { fromISO, toISO } = localDayRange(localDayKey(new Date()));
+    void Promise.all([entriesBetween(fromISO, toISO), getProfile(), loadReportedEnergy(new Date())]).then(([entries, profile, reported]) => setGot({ entries, profile, reported }));
+  }, []);
+  if (!got) return null;
+  return (
+    <DayFigures
+      totals={dayTotals(got.entries, localDayKey(new Date()))}
+      targets={computeTargets(got.profile, new Date(), got.reported?.kcal)}
+      {...(got.profile?.activityLevel ? { activityLevel: got.profile.activityLevel } : {})}
+      {...(got.reported?.days !== undefined ? { reportedDays: got.reported.days } : {})}
+      emptyText="Nothing logged."
+    />
+  );
 }
 
-describe('missing view', () => {
-  test('reports days without a vegetable serving as a fact', async () => {
-    await seedWeek();
-    render(<Missing />);
-    expect(await screen.findByText(/3 days without a vegetable serving/i)).toBeInTheDocument();
-    expect(screen.getByText(/based on 6 of the last 7 days/i)).toBeInTheDocument();
-    expect(screen.queryByText(/failed|should have|must|bad/i)).not.toBeInTheDocument();
-  });
-
-  test('an empty day is not counted as a day without vegetables', async () => {
-    await seedWeek(); // one empty day: the library alone would say 4
-    render(<Missing />);
-    await screen.findByText(/3 days without a vegetable serving/i);
-    expect(screen.queryByText(/4 days without/i)).not.toBeInTheDocument();
-  });
-
-  test('too few logged days: no gap is announced, and the view says why', async () => {
-    await seedEntry({ at: daysAgo(0) });
-    await seedEntry({ at: daysAgo(1) });
-    const { container } = render(<Missing />);
-    expect(await screen.findByText(/only 2 of the last 7 days have entries/i)).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/without a vegetable/i);
-  });
-
-  test('a fresh diary renders with no gap and no NaN', async () => {
-    const { container } = render(<Missing />);
-    expect(await screen.findByText(/nothing logged today/i)).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/NaN|Infinity|without a vegetable/);
-  });
-
-  test('days whose foods carry no vegetable data are unknown, not vegetable-free', async () => {
-    for (let i = 0; i < 5; i++) await seedEntry({ at: daysAgo(i), fped: undefined });
-    render(<Missing />);
-    expect(await screen.findByText(/5 days where vegetable data is missing/i)).toBeInTheDocument();
-    expect(screen.queryByText(/without a vegetable serving/i)).not.toBeInTheDocument();
-  });
-
-  test('shows no score, grade, rating or streak, and no alarm styling', async () => {
-    await seedWeek();
-    const { container } = render(<Missing />);
-    await screen.findByText(/3 days without a vegetable serving/i);
-    expect(screen.queryByTestId('health-score')).not.toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/score|grade|rating|streak/i);
-    expect(container.innerHTML).not.toMatch(/red-|rose-|orange-/);
-  });
-
+describe('a figure that is only partly known', () => {
   test('a partially covered nutrient shows a floor, not a clean total', async () => {
     await seedEntry({ nutrients: { energyKcal: 200, addedSugarsG: 10 }, coverage: { energyKcal: 'known', addedSugarsG: 'known' } });
     await seedEntry({ nutrients: { energyKcal: 300 }, coverage: { energyKcal: 'known' } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-addedSugarsG');
     expect(within(bar).getByText(/at least 10 g/i)).toBeInTheDocument();
   });
@@ -112,63 +77,32 @@ describe('missing view', () => {
   test('the floor shows even when the unknown entry has no energy figure (share reads 1.0)', async () => {
     await seedEntry({ nutrients: { energyKcal: 200, addedSugarsG: 10 }, coverage: { energyKcal: 'known', addedSugarsG: 'known' } });
     await seedEntry({ nutrients: { proteinG: 5 }, coverage: { proteinG: 'known' } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-addedSugarsG');
     expect(within(bar).getByText(/at least 10 g/i)).toBeInTheDocument();
   });
 
   test('a nutrient nobody knew today has no figure at all', async () => {
     await seedEntry({ nutrients: { energyKcal: 200 }, coverage: { energyKcal: 'known' } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-sodiumMg');
     expect(within(bar).getByText(/no sodium data/i)).toBeInTheDocument();
   });
 
   test('a fully known total is a plain figure with the target marked', async () => {
     await seedEntry();
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-proteinG');
     expect(within(bar).getByText(/^20 g$/)).toBeInTheDocument();
     expect(within(bar).queryByText(/at least/i)).not.toBeInTheDocument();
     expect(within(bar).getByRole('progressbar')).toBeInTheDocument();
   });
-
-  test('standing micronutrient gaps are stated as facts about days with complete data', async () => {
-    await putProfile(ownerProfile);
-    for (let i = 0; i < 5; i++) {
-      await seedEntry({ at: daysAgo(i), nutrients: { energyKcal: 500, calciumMg: 300 }, coverage: { energyKcal: 'known', calciumMg: 'known' } });
-    }
-    render(<Missing />);
-    const gap = await screen.findByTestId('gap-calciumMg');
-    expect(gap.textContent).toMatch(/calcium/i);
-    expect(gap.textContent).toMatch(/5 of 5 days/);
-    expect(gap.textContent).toMatch(/950 mg/);
-  });
-
-  test('each gap says which kind of reference it is measured against', async () => {
-    await putProfile(ownerProfile);
-    for (let i = 0; i < 5; i++) {
-      await seedEntry({ at: daysAgo(i), nutrients: { energyKcal: 500, calciumMg: 300, magnesiumMg: 100 }, coverage: { energyKcal: 'known', calciumMg: 'known', magnesiumMg: 'known' } });
-    }
-    render(<Missing />);
-    expect((await screen.findByTestId('gap-magnesiumMg')).textContent).toMatch(/adequate intake/i);
-    expect(screen.getByTestId('gap-calciumMg').textContent).toMatch(/population reference intake/i);
-  });
-
-  test('the weight log is no longer on this screen; it moved to the weight view', async () => {
-    // Moved, not dropped: the claim it carried (a weight log with no evaluative language) is asserted in
-    // tests/ui/weightView.test.tsx against the screen that now holds it.
-    await putProfile({ ...ownerProfile, weightLog: [{ date: '2026-09-01', kg: 101.5 }] });
-    render(<Missing />);
-    await screen.findByRole('heading', { name: /^worth a look$/i });
-    expect(screen.queryByLabelText(/weight for/i)).toBeNull();
-  });
 });
 
 describe('the energy and fibre targets are labelled as the app\'s own', () => {
-  test('the Missing screen says the energy and fibre targets are not a published recommendation, and names the sources of the protein targets', async () => {
+  test('the screen says the energy and fibre targets are not a published recommendation, and names the sources of the protein targets', async () => {
     await putProfile(ownerProfile);
-    render(<Missing />);
+    render(<Shown />);
     const note = await screen.findByTestId('own-targets-note');
     expect(note.textContent).toMatch(/own working figures[^.]*not a published recommendation/i);
     expect(note.textContent).toMatch(/WHO advises at least 25 g of fibre/i);
@@ -184,7 +118,7 @@ describe('the energy and fibre targets are labelled as the app\'s own', () => {
 describe('for general targets the screen accounts for the energy figure and claims no goal offset', () => {
   test('a profile with no usable weight names the equation and the activity factor, and never says an offset is applied', async () => {
     await putProfile({ ...ownerProfile, weightLog: [], goal: { kind: 'lose', rateKgPerWeek: 0.5 } });
-    render(<Missing />);
+    render(<Shown />);
     const source = (await screen.findByTestId('energy-source')).textContent ?? '';
     expect(source).toMatch(/Mifflin-St Jeor equation/);
     expect(source).toMatch(/light activity factor of 1\.375 \(this app.s own working figure/);
@@ -197,12 +131,12 @@ describe('for general targets the screen accounts for the energy figure and clai
 
   test('Settings says the same sentence for the same general targets', async () => {
     await putProfile({ ...ownerProfile, weightLog: [], goal: { kind: 'lose', rateKgPerWeek: 0.5 } });
-    render(<Missing />);
-    const onMissing = (await screen.findByTestId('energy-source')).textContent;
+    render(<Shown />);
+    const onScreen = (await screen.findByTestId('energy-source')).textContent;
     cleanup();
     render(<ProfileSettings />);
     const line = await screen.findByText(/^Energy:/);
-    expect(line.textContent).toBe(onMissing);
+    expect(line.textContent).toBe(onScreen);
   });
 });
 
@@ -215,7 +149,7 @@ describe('a ceiling is never framed as a target, and a floor below the target is
   test('no ceiling on the screen is described as a target', async () => {
     await putProfile({ ...ownerProfile, activityLevel: 'moderate' });
     await seedEntry({ nutrients: { ...fullDay.nutrients }, coverage: { ...fullDay.coverage } });
-    render(<Missing />);
+    render(<Shown />);
     for (const key of ['sodiumMg', 'satFatG', 'addedSugarsG'] as const) {
       const bar = await screen.findByTestId(`bar-${key}`);
       expect(bar.textContent).toMatch(/limit \d/i);
@@ -229,7 +163,7 @@ describe('a ceiling is never framed as a target, and a floor below the target is
   test('protein shows the EFSA floor as a second mark below its target, labelled as the EFSA reference intake', async () => {
     await putProfile({ ...ownerProfile, activityLevel: 'moderate' }); // 80 kg: target 1.7 g/kg = 136 g, floor 0.83 g/kg = 66 g
     await seedEntry({ nutrients: { ...fullDay.nutrients }, coverage: { ...fullDay.coverage } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-proteinG');
     expect(bar.querySelector('[data-mark="second"]')).not.toBeNull();
     expect(bar.textContent).toMatch(/EFSA reference intake for adults, 0\.83 g per kg: 66 g/);
@@ -239,7 +173,7 @@ describe('a ceiling is never framed as a target, and a floor below the target is
   test('added sugars shows WHO\'s stricter conditional figure as a second mark, not as another limit', async () => {
     await putProfile({ ...ownerProfile, activityLevel: 'moderate' });
     await seedEntry({ nutrients: { ...fullDay.nutrients }, coverage: { ...fullDay.coverage } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-addedSugarsG');
     expect(bar.querySelector('[data-mark="second"]')).not.toBeNull();
     expect(bar.textContent).toMatch(/WHO's stricter, conditional advice, 5% of energy: \d+ g/);
@@ -250,7 +184,7 @@ describe('a ceiling is never framed as a target, and a floor below the target is
   test('no second mark is drawn when the floor equals the target (a person who does not exercise)', async () => {
     await putProfile({ ...ownerProfile, activityLevel: 'sedentary' });
     await seedEntry({ nutrients: { ...fullDay.nutrients }, coverage: { ...fullDay.coverage } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-proteinG');
     expect(bar.querySelector('[data-mark="second"]')).toBeNull();
   });
@@ -258,15 +192,10 @@ describe('a ceiling is never framed as a target, and a floor below the target is
   test('no second mark when an overridden protein target sits within a gram of the floor', async () => {
     await putProfile({ ...ownerProfile, activityLevel: 'moderate', overrides: { proteinG: 67 } }); // floor is 66 g
     await seedEntry({ nutrients: { ...fullDay.nutrients }, coverage: { ...fullDay.coverage } });
-    render(<Missing />);
+    render(<Shown />);
     const bar = await screen.findByTestId('bar-proteinG');
     expect(bar.textContent).toMatch(/target 67 g/);
     expect(bar.querySelector('[data-mark="second"]')).toBeNull();
-  });
-
-  test('characterisation: the weekly gap list covers floors only (structural, independent of any data)', () => {
-    expect(MICRO_ORDER.length).toBeGreaterThan(0);
-    for (const key of MICRO_ORDER) expect(directionOf(key), key).toBe('floor');
   });
 });
 
@@ -312,7 +241,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
 
     expect(await targetSeenByRules()).toBe(reported);
 
-    render(<Missing />);
+    render(<Shown />);
     // The energy bar's own mark, not the figure appearing somewhere on the page: it is the thing drawn against.
     const bar = await screen.findByTestId('bar-energyKcal');
     const formula = computeTargets(ownerProfile, new Date()).energyKcal;
@@ -337,7 +266,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
     test('a typed energy figure claims no goal offset, because the goal moves it by nothing', async () => {
       await putProfile({ ...ownerProfile, goal: { kind: 'lose', rateKgPerWeek: 0.5 }, overrides: { energyKcal: 2000 } });
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       expect(note).not.toMatch(/goal offset/i);
       // Nothing in the note claims anything was added to, or worked out from, the energy target: the person set it.
@@ -358,7 +287,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
     test('a typed energy figure with a goal gives limits that are shares of it, not of the goal-adjusted figure', async () => {
       await putProfile({ ...ownerProfile, goal: { kind: 'lose', rateKgPerWeek: 0.5 }, overrides: { energyKcal: 2000 } });
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       // The limit the person actually reads: a share of their own 2,000, not of the goal-adjusted 1,863 (21 g).
       expect(within(await screen.findByTestId('bar-satFatG')).getByText('limit 22 g')).toBeInTheDocument();
@@ -375,7 +304,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
     test('a typed energy figure with no goal gives the same limit, because the same figure is shown', async () => {
       await putProfile({ ...ownerProfile, overrides: { energyKcal: 2000 } });
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       // The calculated energy here is the 2,413 maintenance, which would give 27 g. The typed figure gives 22 g, and
       // the goal case above gives 22 g too: where the energy came from no longer changes how the limits relate to it.
@@ -388,7 +317,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
       await putProfile({ ...ownerProfile, overrides: { energyKcal: 2000 } });
       await seedBurn(3000, 5);
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       expect(note).not.toMatch(/activity factor/i);
       // The clause is withheld here too: the energy behind these limits is the mean of burn figures the person reported
@@ -401,7 +330,7 @@ describe('the screens and the warning engine agree about the energy figure', () 
       await putProfile(ownerProfile);
       await seedBurn(3000, 5);
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       expect(note).not.toMatch(/activity factor/i);
       expect(note).toMatch(/The goal offset and the fibre rule are this app.s own working figures/);
@@ -411,35 +340,35 @@ describe('the screens and the warning engine agree about the energy figure', () 
     test('a formula figure still credits the one factor the sentence above it names', async () => {
       await putProfile(ownerProfile);
       await seedEntry();
-      render(<Missing />);
+      render(<Shown />);
       const note = (await screen.findByTestId('own-targets-note')).textContent ?? '';
       expect(note).toMatch(/The activity factor, the goal offset and the fibre rule are this app.s own working figures/);
       expect(note).not.toMatch(/activity factors/i);
     });
   });
 
-  test('the Missing screen and Settings say the same sentence about the energy source', async () => {
+  test('the screen and Settings say the same sentence about the energy source', async () => {
     await putProfile(ownerProfile);
     await seedBurn(3000, 5);
-    render(<Missing />);
-    const onMissing = (await screen.findByTestId('energy-source')).textContent;
+    render(<Shown />);
+    const onScreen = (await screen.findByTestId('energy-source')).textContent;
     cleanup();
     render(<ProfileSettings />);
     const line = await screen.findByText(/^Energy:/);
-    expect(onMissing).toBe(line.textContent);
-    expect(onMissing).toMatch(/5 of the last 7 days/);
+    expect(onScreen).toBe(line.textContent);
+    expect(onScreen).toMatch(/5 of the last 7 days/);
   });
 
   // Finding 5's clause is in the shared wording module, so it must be byte-identical on both screens like the rest of it.
   test('the two screens say the same thing while the burn is still being collected', async () => {
     await putProfile(ownerProfile);
     await seedBurn(3000, 2);
-    render(<Missing />);
-    const onMissing = (await screen.findByTestId('energy-source')).textContent;
-    expect(onMissing).toContain('once 4 of the last 7 days, ending yesterday, carry a figure; 2 do so far.');
+    render(<Shown />);
+    const onScreen = (await screen.findByTestId('energy-source')).textContent;
+    expect(onScreen).toContain('once 4 of the last 7 days, ending yesterday, carry a figure; 2 do so far.');
     cleanup();
     render(<ProfileSettings />);
     const line = await screen.findByText(/^Energy:/);
-    expect(onMissing).toBe(line.textContent);
+    expect(onScreen).toBe(line.textContent);
   });
 });

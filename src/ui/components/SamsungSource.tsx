@@ -55,7 +55,7 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
         return;
       }
       const have = new Map((await allHealthDays()).map((d): [string, HealthDay] => [d.date, d]));
-      const changed = found.days.filter((d) => KEYS.some((k) => d[k] !== undefined && have.get(d.date)?.[k] !== undefined && have.get(d.date)?.[k] !== d[k])).length;
+      const changed = found.days.filter((d) => KEYS.some((k) => !have.get(d.date)?.typed?.includes(k) && d[k] !== undefined && have.get(d.date)?.[k] !== undefined && have.get(d.date)?.[k] !== d[k])).length;
       const profile = await getProfile();
       const weighed = new Set((profile?.weightLog ?? []).map((w) => w.date));
       setPreview({ found, changed, newWeights: found.weights.filter((w) => !weighed.has(w.date)), noProfile: profile === null });
@@ -143,6 +143,7 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
           </ul>
           <p>
             {preview.changed > 0 ? `${preview.changed} of these days already have a different figure here, which Samsung’s will replace. ` : ''}
+            {'Figures you typed yourself stay. '}
             Steps and energy for the day of the export are left out, because that day was not over.
           </p>
           <div className="flex gap-2">

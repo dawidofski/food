@@ -1,27 +1,22 @@
 import { useState } from 'react';
 import BatchBuilder from './BatchBuilder';
 import MyFoods from './MyFoods';
+import Supplements from './Supplements';
 
-type View = 'batches' | 'mine';
+export type FoodView = 'batches' | 'mine' | 'supplements';
 
-const VIEWS: { id: View; label: string }[] = [
+const VIEWS: { id: FoodView; label: string }[] = [
   { id: 'batches', label: 'Batches' },
   { id: 'mine', label: 'My foods' },
+  { id: 'supplements', label: 'Supplements' },
 ];
 
-/**
- * The foods the person keeps, rather than the ones they ate: what they cooked in batches, and the foods they
- * entered themselves.
- *
- * Two screens on one destination, in the same shape `TrendsTab` uses, so the two tabs behave the same way. It
- * exists because the nav is four icons wide (§A2.5): merging these two is what pays for that. Neither screen's
- * behaviour changes.
- */
-export default function Food({ onLogPortion, reloadToken = 0 }: { onLogPortion: (text: string) => void; /** Changes when something may have been logged, which takes portions out of a batch. */ reloadToken?: number }) {
-  const [view, setView] = useState<View>('batches');
+/** What the person keeps, rather than what they ate: food cooked in batches, foods they entered themselves, and supplements. */
+export default function Food({ onLogPortion, reloadToken = 0, open = 'batches' }: { /** The view to start on. */ open?: FoodView; onLogPortion: (text: string) => void; /** Changes when something may have been logged, which takes portions out of a batch. */ reloadToken?: number }) {
+  const [view, setView] = useState<FoodView>(open);
   return (
     <>
-      <div role="group" aria-label="Food views" className="mx-auto grid w-full max-w-xl grid-cols-2 gap-1 px-4 pt-4">
+      <div role="group" aria-label="Food views" className="mx-auto grid w-full max-w-xl grid-cols-3 gap-1 px-4 pt-4">
         {VIEWS.map((v) => (
           <button
             key={v.id}
@@ -36,6 +31,7 @@ export default function Food({ onLogPortion, reloadToken = 0 }: { onLogPortion: 
       </div>
       {view === 'batches' && <BatchBuilder onLogPortion={onLogPortion} reloadToken={reloadToken} />}
       {view === 'mine' && <MyFoods />}
+      {view === 'supplements' && <Supplements />}
     </>
   );
 }

@@ -6,7 +6,7 @@ import FirstRun from '@/ui/screens/FirstRun';
 import Diary from '@/ui/screens/Diary';
 import Goals from '@/ui/screens/Goals';
 import TrendsTab from '@/ui/screens/TrendsTab';
-import Food from '@/ui/screens/Food';
+import Food, { type FoodView } from '@/ui/screens/Food';
 import Settings from '@/ui/screens/Settings';
 import { localDayKey } from '@/domain/dayBoundary';
 import { syncHevyIfDue } from '@/state/hevySync';
@@ -86,6 +86,8 @@ export default function App() {
   const [diaryDay, setDiaryDay] = useState<string | null>(null);
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const [scanFirst, setScanFirst] = useState(false);
+  /** Which part of Food to open on; set by the diary's way in to supplements, and only for that one visit. */
+  const [foodView, setFoodView] = useState<FoodView>('batches');
   /** Bumped when workouts or health figures were brought in from another app. */
   const [broughtIn, setBroughtIn] = useState(0);
   const [saved, setSaved] = useState<{ outcome: Outcome; n: number } | null>(null);
@@ -136,10 +138,10 @@ export default function App() {
         </p>
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
-      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} />}
+      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} />}
       {tab === 'goals' && <Goals reloadToken={loggedAt + broughtIn} onBroughtIn={() => setBroughtIn((n) => n + 1)} />}
-      {tab === 'trends' && <TrendsTab />}
-      {tab === 'food' && <Food reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
+      {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} />}
+      {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (
         <Settings
           onErased={() => {
@@ -197,7 +199,7 @@ export default function App() {
             type="button"
             aria-label={t.label}
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => { setDraft(''); setTab(t.id); }}
+            onClick={() => { setDraft(''); setFoodView('batches'); setTab(t.id); }}
             className={`min-h-14 flex-1 flex items-center justify-center ${tab === t.id ? 'text-slate-900 dark:text-slate-100' : 'text-slate-500 dark:text-slate-400'}`}
           >
             <NavIcon name={t.icon} />

@@ -31,6 +31,9 @@ const CEILING: Record<NutrientKey, number> = {
   energyKcal: 1000, proteinG: 100, fatG: 100, satFatG: 100, transFatG: 100, carbG: 100, sugarsG: 100, addedSugarsG: 100,
   fibreG: 100, sodiumMg: 100_000, potassiumMg: 100_000, calciumMg: 100_000, ironMg: 100_000, magnesiumMg: 100_000,
   zincMg: 100_000, vitaminCMg: 100_000, vitaminDUg: 1_000_000, vitaminB12Ug: 1_000_000, folateUg: 1_000_000,
+  vitaminAUg: 1_000_000, vitaminEMg: 100_000, vitaminKUg: 1_000_000, thiaminMg: 100_000, riboflavinMg: 100_000,
+  niacinMg: 100_000, vitaminB6Mg: 100_000, cholineMg: 100_000, phosphorusMg: 100_000, seleniumUg: 1_000_000,
+  copperMg: 100_000, epaDhaMg: 100_000, alaG: 100, caffeineMg: 100_000,
 };
 const MAX_PORTION_GRAMS = 5000;
 

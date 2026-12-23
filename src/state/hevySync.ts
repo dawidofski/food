@@ -3,7 +3,8 @@ import { workoutFromApi, workoutsFromCsv } from '@/domain/hevy';
 import type { Workout } from '@/types/health';
 import { getHevyKey, hevyMark, lastHevySync, noteHevyProblem, noteHevySync } from './hevyKey';
 
-const BASE = 'https://api.hevyapp.com/v1/workouts';
+const API = 'https://api.hevyapp.com/v1';
+const BASE = `${API}/workouts`;
 const TIMEOUT_MS = 20_000;
 /** Opening the app again within this long does not ask Hevy again. */
 export const HEVY_EVERY_MS = 30 * 60_000;
@@ -12,10 +13,10 @@ const OVERLAP_MS = 24 * 3_600_000;
 
 const minute = (w: Workout): string => w.startAt.slice(0, 16);
 
-async function page(path: string, key: string, get: typeof fetch): Promise<Record<string, unknown>> {
+async function page(path: string, key: string, get: typeof fetch, base = BASE): Promise<Record<string, unknown>> {
   let res: Response;
   try {
-    res = await get(`${BASE}${path}`, { headers: { 'api-key': key }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await get(`${base}${path}`, { headers: { 'api-key': key }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
     throw new Error('Hevy could not be reached. Check the connection and try again.');
   }
@@ -36,6 +37,14 @@ async function pages(path: (n: number) => string, list: string, key: string, get
     out.push(...rows);
     if (rows.length === 0 || typeof body.page_count !== 'number' || n >= body.page_count) return out;
   }
+}
+
+/** Asks Hevy whose key this is and how many workouts it can see. Changes nothing here; throws, in words, when the key does not work. */
+export async function testHevyKey(key: string, get: typeof fetch = fetch): Promise<{ name?: string; workouts?: number }> {
+  const [who, count] = await Promise.all([page('/user/info', key.trim(), get, API), page('/count', key.trim(), get)]);
+  const user = who.data as { username?: unknown; name?: unknown } | null | undefined;
+  const name = [user?.username, user?.name].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+  return { ...(typeof count.workout_count === 'number' ? { workouts: count.workout_count } : {}), ...(name ? { name } : {}) };
 }
 
 let before: Promise<unknown> = Promise.resolve();

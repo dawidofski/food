@@ -6,7 +6,6 @@ import type { HealthDay } from '@/types/health';
 import type { Profile } from '@/types/profile';
 import { figureText, readNamedFigure, type FigureRead } from '@/ui/components/figureForm';
 import { fmtAmount } from '@/ui/components/NutrientBar';
-import { hoursText } from '@/ui/format';
 
 /**
  * The app's own choice and not a published figure: a whole-day burn above this is far above a usual day and more likely a slip (an extra digit). It only asks for a
@@ -36,17 +35,8 @@ function restingRate(profile: Profile | null, now: Date): number | undefined {
   return !t.isGeneric && Number.isFinite(t.rmrKcal) && t.rmrKcal > 0 ? t.rmrKcal : undefined;
 }
 
-/** What is already kept for the day, in one line, so it can be read without opening the form. */
-const heldText = (d: HealthDay): string =>
-  [
-    ...(d.sleepScore !== undefined ? [`sleep score ${fmtAmount(d.sleepScore)}`] : []),
-    ...(d.sleepMinutes !== undefined ? [`${hoursText(d.sleepMinutes)} asleep`] : []),
-    ...(d.steps !== undefined ? [`${fmtAmount(d.steps)} steps`] : []),
-    ...(d.energyBurnedKcal !== undefined ? [`${fmtAmount(d.energyBurnedKcal)} kcal burned`] : []),
-  ].join(' · ');
-
-/** Sleep score, steps and energy burned for one local day, typed in or brought in from Samsung Health. Reloads when the day changes. */
-export default function DayHealthForm({ dayKey, profile, now = new Date(), reloadToken = 0 }: { dayKey: string; profile: Profile | null; now?: Date; /** Changes when figures may have arrived from elsewhere. */ reloadToken?: number }) {
+/** Corrects sleep score, steps and energy burned for one local day by hand. The figures themselves are read off `DayTiles`. */
+export default function DayHealthForm({ dayKey, profile, now = new Date(), reloadToken = 0, onSaved }: { dayKey: string; profile: Profile | null; now?: Date; /** Changes when figures may have arrived from elsewhere. */ reloadToken?: number; onSaved?: () => void }) {
   const [loaded, setLoaded] = useState<{ day: HealthDay | undefined; key: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
@@ -61,10 +51,10 @@ export default function DayHealthForm({ dayKey, profile, now = new Date(), reloa
 
   if (loadError) return <p role="alert" className="text-sm text-slate-900 dark:text-slate-100">This day’s figures could not be read. Nothing has been lost.</p>;
   if (loaded === null || loaded.key !== dayKey) return null;
-  return <Fields key={dayKey} dayKey={dayKey} initial={loaded.day} profile={profile} now={now} />;
+  return <Fields key={dayKey} dayKey={dayKey} initial={loaded.day} profile={profile} now={now} onSaved={onSaved} />;
 }
 
-function Fields({ dayKey, initial, profile, now }: { dayKey: string; initial: HealthDay | undefined; profile: Profile | null; now: Date }) {
+function Fields({ dayKey, initial, profile, now, onSaved }: { dayKey: string; initial: HealthDay | undefined; profile: Profile | null; now: Date; onSaved: (() => void) | undefined }) {
   const [held, setHeld] = useState<HealthDay | undefined>(initial);
   const [sleep, setSleep] = useState(figureText(initial?.sleepScore));
   const [steps, setSteps] = useState(figureText(initial?.steps));
@@ -119,37 +109,40 @@ function Fields({ dayKey, initial, profile, now }: { dayKey: string; initial: He
       if (rmr !== undefined && burnRead.value < rmr) { setError(null); setFlag({ kind: 'low', value: burnRead.value }); return; }
       if (burnRead.value > BURN_IMPLAUSIBLY_HIGH_KCAL) { setError(null); setFlag({ kind: 'high', value: burnRead.value }); return; }
     }
-    // Time asleep has no box here; it stays as it was brought in.
-    const next: HealthDay = { date: dayKey, ...(held?.sleepMinutes !== undefined ? { sleepMinutes: held.sleepMinutes } : {}) };
+    // Everything without a box here (time asleep, distance, heart rate…) stays as it was brought in.
+    const next: HealthDay = { ...held, date: dayKey };
+    for (const [k] of reads) delete next[k];
+    delete next.typed;
+    const typed = new Set(held?.typed);
     for (const [k, r] of reads) {
       const was = held?.[k];
-      if (r.kind === 'set') next[k] = r.value;
+      if (r.kind === 'set') { next[k] = r.value; typed.add(k); }
       else if (r.kind === 'unchanged' && was !== undefined) next[k] = was;
+      else typed.delete(k);
       // 'clear', or unchanged and unknown: left absent
     }
+    if (typed.size > 0) next.typed = [...typed];
     setError(null);
     setFlag(null);
     putHealthDay(next).then(
       () => {
-        const stored = next.sleepScore !== undefined || next.sleepMinutes !== undefined || next.steps !== undefined || next.energyBurnedKcal !== undefined ? next : undefined;
+        const stored = Object.keys(next).length > 1 ? next : undefined;
         setHeld(stored);
         setSleep(figureText(stored?.sleepScore));
         setSteps(figureText(stored?.steps));
         setBurn(figureText(stored?.energyBurnedKcal));
         setStatus('Saved.');
+        onSaved?.();
       },
       () => setError('This day’s figures could not be saved. Nothing has been changed.'),
     );
   };
 
   return (
-    <details data-testid="day-health" className="rounded-xl border border-slate-300 dark:border-slate-700 px-3">
-      <summary className="min-h-12 cursor-pointer py-3">
-        <h2 className="inline text-base font-semibold">Sleep, steps and energy burned</h2>
-        {held !== undefined && <span className="block text-sm text-slate-700 dark:text-slate-300">{heldText(held)}</span>}
-      </summary>
+    <details data-testid="day-health">
+      <summary className="min-h-11 cursor-pointer py-2 text-sm text-slate-600 dark:text-slate-400">Correct steps, energy or sleep score by hand</summary>
       <div className="pb-3">
-      <p className={note}>These are your own readings, typed in here or brought in from Samsung Health. Leave a field blank if you do not know it; blank is not zero.</p>
+      <p className={note}>These are your own readings, typed in here or brought in from Samsung Health. Leave a field blank if you do not know it; blank is not zero. A figure you type stays as you typed it. Clear it and save, and the next reading fills it again.</p>
       <form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); run(e.currentTarget, false); }} className="mt-3 space-y-4" noValidate>
         <div>
           <label htmlFor="dh-sleep" className="block text-sm font-medium">Sleep score (0–100), Samsung Health’s own score</label>

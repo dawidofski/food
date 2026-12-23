@@ -5,7 +5,7 @@ import { loadReportedEnergy } from '@/data/reportedEnergy';
 import { last7DayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import type { ReportedExpenditure } from '@/domain/expenditure';
 import { isKnownValue } from '@/domain/nutrients';
-import { computeTargets } from '@/domain/targets';
+import { computeTargets, currentWeightKg } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS } from '@/domain/totals';
 import { requestPersistenceOnce } from '@/state/persistentStorage';
 import { defaultDeps, type FlowDeps } from '@/state/useEntryFlow';
@@ -13,7 +13,9 @@ import type { Place } from '@/state/useEntryFlow';
 import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import DayFigures from '@/ui/components/DayFigures';
+import DayIntake from '@/ui/components/DayIntake';
 import DayHealthForm from '@/ui/components/DayHealthForm';
+import DayTiles from '@/ui/components/DayTiles';
 import DayWorkouts from '@/ui/components/DayWorkouts';
 import MealSection from '@/ui/components/MealSection';
 import BackupNudge from '@/ui/components/BackupNudge';
@@ -45,6 +47,7 @@ export default function Diary({
   healthToken = 0,
   onDayShown,
   onAdd,
+  onSupplements,
 }: {
   deps?: FlowDeps;
   /**
@@ -61,6 +64,8 @@ export default function Diary({
   onDayShown?: (dayKey: string | null) => void;
   /** Opens the log sheet for one meal of the day on screen. */
   onAdd?: (place: Place) => void;
+  /** Opens the page where supplements are added. */
+  onSupplements?: () => void;
 }) {
   const now = deps.now();
   // When the day turns while the diary is up, whoever was looking at today goes on looking at today.
@@ -94,6 +99,8 @@ export default function Diary({
   const [reload, setReload] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  /** Bumped when a figure is corrected by hand, so the tiles show it. */
+  const [typed, setTyped] = useState(0);
 
   const [reported, setReported] = useState<ReportedExpenditure | undefined>(undefined);
 
@@ -109,7 +116,7 @@ export default function Diary({
     let live = true;
     void loadReportedEnergy(deps.now(), deps.store.healthDaysBetween).then((r) => { if (live) setReported(r); });
     return () => { live = false; };
-  }, [deps, reload, reloadToken, healthToken]);
+  }, [deps, reload, reloadToken, healthToken, typed]);
 
   /**
    * Ask the browser once to keep this app's data. Here rather than at start-up because the diary is a resting
@@ -154,6 +161,7 @@ export default function Diary({
   const dayEntries = entries.filter((e) => dayTotals([e], dayKey).entryCount > 0);
   const byMeal = mealTotals(entries, dayKey);
   const targets = computeTargets(profile, now, reported?.kcal);
+  const weightKg = profile ? currentWeightKg(profile) : undefined;
 
   const row = (e: DiaryEntry) => (
     <li key={e.id} className="border-b border-slate-200 dark:border-slate-800">
@@ -224,6 +232,8 @@ export default function Diary({
         />
       )}
 
+      {loaded && !loadError && <DayIntake entries={entries} dayKey={dayKey} profile={profile} targets={targets} now={now} reloadToken={reloadToken} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
+
       {loaded && !loadError && MEAL_GROUPS.map((g) => {
         const slot = byMeal[g];
         // "Earlier" holds entries logged before slots existed; it is not a time of day, so it appears only when
@@ -236,8 +246,10 @@ export default function Diary({
         );
       })}
 
-      <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} />
-      <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} />
+      <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
+
+      <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
+      <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => setTyped((n) => n + 1)} />
     </main>
   );
 }

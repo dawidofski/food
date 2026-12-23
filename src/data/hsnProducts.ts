@@ -1,0 +1,72 @@
+import type { Amounts } from '@/types/supplement';
+
+/**
+ * HSN's own-brand supplements, with the amounts printed in the per-dose table on each product's page at hsnstore.com,
+ * read on 23 December 2026 and divided by the units in a dose. Every amount with a printed percentage of the EU reference
+ * value was checked against it. HSN changes its recipes, so the screen asks the person to compare with the label.
+ *
+ * Only what this app follows is listed: herbs and other extras are left out, and a product whose page did not show its
+ * whole table is not here at all.
+ */
+export type HsnProduct = { name: string; unit: string; usual: number; everyDays?: number; amounts: Amounts };
+
+export const HSN_PRODUCTS: readonly HsnProduct[] = [
+  { name: '360º Multi AM (multivitamínico)', unit: 'tablet', usual: 2, amounts: { caffeineMg: 50, calciumMg: 245, phosphorusMg: 110.8 } },
+  { name: '360º Multi PM (multivitamínico)', unit: 'tablet', usual: 2, amounts: { magnesiumMg: 75, ironMg: 7, zincMg: 5, manganeseMg: 1, copperMg: 0.5 } },
+  { name: 'Aceite de hígado de bacalao 1000mg', unit: 'softgel', usual: 2, amounts: { epaDhaMg: 170, vitaminAUg: 179.9, vitaminDUg: 2.1 } },
+  { name: 'Aceite de krill 500mg', unit: 'softgel', usual: 2, amounts: { epaDhaMg: 77.5 } },
+  { name: 'Aceite de krill 500mg (Superba2®)', unit: 'softgel', usual: 2, amounts: { epaDhaMg: 88, cholineMg: 25 } },
+  { name: 'Aceite de onagra 1000mg', unit: 'softgel', usual: 2, amounts: { vitaminEMg: 26.8 } },
+  { name: 'B-50 complex', unit: 'tablet', usual: 1, amounts: { niacinMg: 50, pantothenicMg: 50, riboflavinMg: 50, thiaminMg: 50, vitaminB6Mg: 7, folateUg: 400, biotinUg: 50, vitaminB12Ug: 50 } },
+  { name: 'Bisglicinato de magnesio (100mg magnesio)', unit: 'capsule', usual: 3, amounts: { magnesiumMg: 100 } },
+  { name: 'Bisglicinato de magnesio en polvo', unit: 'serving', usual: 2, amounts: { magnesiumMg: 165 } },
+  { name: 'Bisglicinato de magnesio tamponado (175mg magnesio)', unit: 'capsule', usual: 2, amounts: { magnesiumMg: 175 } },
+  { name: 'Bisglicinato de magnesio tamponado Albion® Minerals (125mg magnesio)', unit: 'capsule', usual: 2, amounts: { magnesiumMg: 125 } },
+  { name: 'Bisglicinato de zinc (25mg zinc)', unit: 'capsule', usual: 1, amounts: { zincMg: 25, copperMg: 1 } },
+  { name: 'Calcio + magnesio + vitamina D3', unit: 'tablet', usual: 6, amounts: { calciumMg: 167.3, magnesiumMg: 83.38, phosphorusMg: 75.67, vitaminDUg: 1.7 } },
+  { name: 'Citrato de magnesio', unit: 'tablet', usual: 2, amounts: { magnesiumMg: 150 } },
+  { name: 'Citrato de magnesio en polvo', unit: 'serving', usual: 1, amounts: { magnesiumMg: 310 } },
+  { name: 'Citrato de potasio 200mg', unit: 'capsule', usual: 3, amounts: { potassiumMg: 200 } },
+  { name: 'Creatina Excell (100% Creapure®) en polvo', unit: 'serving', usual: 1, amounts: { creatineG: 3 } },
+  { name: 'Creatina Excell 1000mg (100% Creapure®)', unit: 'capsule', usual: 3, amounts: { creatineG: 1 } },
+  { name: 'Creatina monohidrato (1000mg creatina)', unit: 'capsule', usual: 3, amounts: { creatineG: 1 } },
+  { name: 'Creatina monohidrato en polvo (200 mesh)', unit: 'serving', usual: 1, amounts: { creatineG: 3 } },
+  { name: 'Creatina monohidrato ultrafina en polvo (500 mesh)', unit: 'serving', usual: 1, amounts: { creatineG: 3 } },
+  { name: 'Daily Two multivitamínico', unit: 'capsule', usual: 2, amounts: { cholineMg: 21.65, calciumMg: 60, magnesiumMg: 47.5, ironMg: 7, zincMg: 5, manganeseMg: 1, copperMg: 0.5, iodineUg: 75, chromiumUg: 40, seleniumUg: 27.5, molybdenumUg: 25, vitaminCMg: 60, niacinMg: 16, vitaminEMg: 6, pantothenicMg: 6, vitaminB6Mg: 1.4, riboflavinMg: 1.4, thiaminMg: 1.1, vitaminAUg: 400, folateUg: 200, biotinUg: 50, vitaminKUg: 37.5, vitaminDUg: 5, vitaminB12Ug: 2.5 } },
+  { name: 'DHA vegano 250mg omega-3 TG aceite de algas', unit: 'softgel', usual: 1, amounts: { epaDhaMg: 250 } },
+  { name: 'Evocreatine', unit: 'serving', usual: 1, amounts: { creatineG: 3 } },
+  { name: 'Evokalyn creatina alcalina', unit: 'capsule', usual: 2, amounts: { creatineG: 0.6593, vitaminB6Mg: 2.1 } },
+  { name: 'Evolytes (sales de electrolitos)', unit: 'capsule', usual: 6, amounts: { calciumMg: 60, potassiumMg: 50, magnesiumMg: 30 } },
+  { name: 'Evolytes en polvo', unit: 'serving', usual: 1, amounts: { calciumMg: 120, potassiumMg: 100, magnesiumMg: 62 } },
+  { name: 'Evovits (multivitamínico)', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 103, vitaminEMg: 30, pantothenicMg: 18.4, niacinMg: 16, riboflavinMg: 4, vitaminB6Mg: 4, thiaminMg: 2, vitaminAUg: 810, folateUg: 410, biotinUg: 150, vitaminDUg: 7.5, vitaminB12Ug: 3, magnesiumMg: 60, ironMg: 14.5, zincMg: 10, manganeseMg: 1.7, copperMg: 0.5, seleniumUg: 27.4, molybdenumUg: 25, iodineUg: 25 } },
+  { name: 'Evovits plus+ (multivitamínico)', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 120, niacinMg: 32, vitaminEMg: 30, pantothenicMg: 20, vitaminB6Mg: 4, riboflavinMg: 4, thiaminMg: 2 } },
+  { name: 'EvoZMA', unit: 'capsule', usual: 3, amounts: { magnesiumMg: 58.33, zincMg: 8.333, vitaminB6Mg: 2.333 } },
+  { name: 'Ketovits', unit: 'tablet', usual: 1, amounts: { vitaminCMg: 240, niacinMg: 32, pantothenicMg: 12, vitaminEMg: 12, vitaminB6Mg: 4.2, riboflavinMg: 2.8, thiaminMg: 2.2, vitaminAUg: 800, folateUg: 400, biotinUg: 100, vitaminKUg: 75, vitaminB12Ug: 10, vitaminDUg: 10, calciumMg: 200, ironMg: 14, zincMg: 10, iodineUg: 300, seleniumUg: 110, chromiumUg: 80 } },
+  { name: 'L-treonato de magnesio (Magtein®) 2000mg', unit: 'capsule', usual: 3, amounts: { magnesiumMg: 48 } },
+  { name: 'Malato de magnesio 1000mg', unit: 'tablet', usual: 3, amounts: { magnesiumMg: 115.5 } },
+  { name: 'Metil complex B9 + B12', unit: 'tablet', usual: 1, amounts: { folateUg: 800, vitaminB12Ug: 300 } },
+  { name: 'Multivitamínico especial hombre', unit: 'tablet', usual: 1, amounts: { vitaminCMg: 250, pantothenicMg: 25, vitaminEMg: 25, niacinMg: 17.5, vitaminB6Mg: 7, riboflavinMg: 15, thiaminMg: 15, vitaminAUg: 750, folateUg: 200, biotinUg: 150, vitaminDUg: 25, vitaminKUg: 50, vitaminB12Ug: 50, magnesiumMg: 130, calciumMg: 120, zincMg: 15, copperMg: 1, chromiumUg: 100, seleniumUg: 100, iodineUg: 75, ironMg: 4.5 } },
+  { name: 'Multivitamínico especial mujer', unit: 'tablet', usual: 1, amounts: { vitaminCMg: 150, vitaminEMg: 67.1, pantothenicMg: 25, riboflavinMg: 25, niacinMg: 17.5, thiaminMg: 15, vitaminB6Mg: 7, vitaminAUg: 1500, biotinUg: 1500, folateUg: 400, vitaminKUg: 50, vitaminB12Ug: 35, vitaminDUg: 25, calciumMg: 200, magnesiumMg: 75, ironMg: 14, zincMg: 10, copperMg: 1, chromiumUg: 100, seleniumUg: 75, iodineUg: 45 } },
+  { name: 'Omega 3-6-9 1000mg', unit: 'softgel', usual: 2, amounts: { epaDhaMg: 99.5, alaG: 0.1494, vitaminEMg: 3.33 } },
+  { name: 'Omega-3 Aceite de Pescado 1000 mg', unit: 'softgel', usual: 3, amounts: { epaDhaMg: 300, vitaminEMg: 13.4 } },
+  { name: 'Omega-3 vegano aceite de algas 1000mg', unit: 'softgel', usual: 1, amounts: { epaDhaMg: 400 } },
+  { name: 'PMOS complex en polvo', unit: 'serving', usual: 1, amounts: { vitaminB6Mg: 2.8, folateUg: 400, vitaminB12Ug: 100, vitaminDUg: 50, zincMg: 10, copperMg: 0.5, chromiumUg: 200 } },
+  { name: 'Premium omega-3 TG (IFOS™) 1000mg', unit: 'softgel', usual: 1, amounts: { epaDhaMg: 750 } },
+  { name: 'UC-II® 40mg', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 100, vitaminKUg: 40, vitaminDUg: 7.5, manganeseMg: 2, copperMg: 0.5 } },
+  { name: 'Ultra B-complex', unit: 'tablet', usual: 1, amounts: { niacinMg: 100, pantothenicMg: 100, thiaminMg: 50, vitaminB6Mg: 7, riboflavinMg: 5, biotinUg: 2000, vitaminB12Ug: 500, folateUg: 400 } },
+  { name: 'Ultra omega-3 TG (IFOS™) 1000mg', unit: 'softgel', usual: 1, amounts: { epaDhaMg: 600, vitaminEMg: 3.3 } },
+  { name: 'Vitamina B12 (metilcobalamina) 1000mcg', unit: 'capsule', usual: 1, amounts: { vitaminB12Ug: 1000 } },
+  { name: 'Vitamina C 1000mg', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 1000 } },
+  { name: 'Vitamina C 1000mg + bioflavonoides + rosa mosqueta', unit: 'tablet', usual: 1, amounts: { vitaminCMg: 1000 } },
+  { name: 'Vitamina C liposomada (Liposovit®) (500mg vitamina C)', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 500 } },
+  { name: 'Vitamina D3 1000UI', unit: 'softgel', usual: 1, amounts: { vitaminDUg: 25 } },
+  { name: 'Vitamina D3 2000UI', unit: 'softgel', usual: 1, amounts: { vitaminDUg: 50 } },
+  { name: 'Vitamina D3 4000UI', unit: 'softgel', usual: 1, amounts: { vitaminDUg: 100 } },
+  { name: 'Vitamina D3 50000UI', unit: 'softgel', usual: 1, everyDays: 14, amounts: { vitaminDUg: 1250 } },
+  { name: 'Vitamina D3 5000UI', unit: 'softgel', usual: 1, everyDays: 2, amounts: { vitaminDUg: 125 } },
+  { name: 'Vitamina K2 100mcg', unit: 'capsule', usual: 1, amounts: { vitaminKUg: 100 } },
+  { name: 'Vitaminas cambio estacional', unit: 'capsule', usual: 1, amounts: { vitaminCMg: 160, vitaminEMg: 24, vitaminB6Mg: 2.8, vitaminDUg: 10, vitaminB12Ug: 5 } },
+  { name: 'Vitaminas D3 2000UI + K2 100mcg', unit: 'capsule', usual: 1, amounts: { vitaminKUg: 100, vitaminDUg: 50 } },
+  { name: 'Vitaminas D3 4000UI + K2 100mcg', unit: 'capsule', usual: 1, amounts: { vitaminDUg: 100, vitaminKUg: 100 } },
+  { name: 'Óxido de magnesio 750mg', unit: 'capsule', usual: 1, amounts: { magnesiumMg: 450 } },
+];

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { allWorkouts, eraseEverything, getHealthDay, getProfile, putHealthDay, putProfile } from '@/data/db';
+import { allActivities, allWorkouts, eraseEverything, getHealthDay, getProfile, putHealthDay, putProfile } from '@/data/db';
 import { exportAll, importAll } from '@/data/exportImport';
-import { applyHealthLink, hasHelper, helperDownload, isPaired, pairWith, parseHealthLink, refusedKinds, takeHealthLink } from '@/state/healthLink';
+import { applyHealthLink, hasHelper, isPaired, pairWith, parseHealthLink, refusedKinds, takeHealthLink } from '@/state/healthLink';
 import { getHevyKey, hevyProblem, lastHevySync, noteHevyProblem, setHevyKey } from '@/state/hevyKey';
-import { addHevyFile, syncHevy, syncHevyIfDue } from '@/state/hevySync';
+import { addHevyFile, syncHevy, syncHevyIfDue, testHevyKey } from '@/state/hevySync';
 import { getGoals, setGoals } from '@/state/goals';
 import { saveProfileEdit } from '@/state/healthImport';
 
@@ -155,11 +155,11 @@ describe('figures from the Health Connect helper', () => {
 
   test('reads days and weights, and leaves out what is impossible', () => {
     expect(parseHealthLink(link(good), '2026-12-22')).toEqual({
-      token: TOKEN, days: [{ date: '2026-12-20', steps: 8000, sleepMinutes: 450 }, { date: '2026-12-21', sleepMinutes: 430 }], weights: [{ date: '2026-12-20', kg: 79.4 }], refused: [],
+      token: TOKEN, days: [{ date: '2026-12-20', steps: 8000, sleepMinutes: 450 }, { date: '2026-12-21', sleepMinutes: 430 }], weights: [{ date: '2026-12-20', kg: 79.4 }], activities: [], refused: [],
     });
     const odd = { v: 1, days: [['2027-01-01', 5, 5], ['2026-02-31', 5, 5], ['0050-01-01', 5, 5], ['2026-12-20', -5, 9999], ['x', 1, 1]], weights: [['2026-12-20', 7940]] };
     expect(parseHealthLink(link(odd), '2026-12-22')).toMatchObject({ days: [], weights: [] });
-    for (const bad of ['#health=', '#health=short.e30', `#health=${TOKEN}.@@@`, link({ v: 2, days: [], weights: [] }), '#other']) expect(parseHealthLink(bad, '2026-12-22')).toBeNull();
+    for (const bad of ['#health=', '#health=short.e30', `#health=${TOKEN}.@@@`, link({ v: 3, days: [], weights: [] }), '#other']) expect(parseHealthLink(bad, '2026-12-22')).toBeNull();
   });
 
   test('is taken out of the address at once', () => {
@@ -200,9 +200,66 @@ describe('figures from the Health Connect helper', () => {
     expect(isPaired('someone-elses-code-123')).toBe(false);
   });
 
-  test('the download comes from the repository the app is served from', () => {
-    expect(helperDownload('someone.github.io', '/food/')).toBe('https://github.com/someone/food/releases/download/health-helper/food-diary-health.apk');
-    expect(helperDownload('localhost', '/food/')).toBeNull();
+  const v2 = (over: object = {}) => ({ v: 2, days: [{ date: '2026-12-20', steps: 8000, sleepMinutes: 450, distanceM: 5200.4, restingHr: 58, energyBurnedKcal: 2700, vo2max: 41.26, hrvMs: 900, sleepScore: 99 }], weights: [], activities: [{ type: 79, start: '2026-12-20T17:00:00Z', end: '2026-12-20T18:00:00Z', title: ' Evening walk ', kcal: 210.4, distanceM: 2400, steps: 3000, avgHr: 5 }], ...over });
+
+  test('the second version brings walks and the rest, and leaves out what cannot be', () => {
+    const got = parseHealthLink(link(v2()), '2026-12-22')!;
+    expect(got.days).toEqual([{ date: '2026-12-20', steps: 8000, sleepMinutes: 450, distanceM: 5200, restingHr: 58, energyBurnedKcal: 2700, vo2max: 41.3 }]);
+    expect(got.activities).toEqual([{ id: 'hc:2026-12-20T17:00:00.000Z|79', type: 79, title: 'Evening walk', startAt: '2026-12-20T17:00:00.000Z', endAt: '2026-12-20T18:00:00.000Z', kcal: 210, distanceM: 2400, steps: 3000 }]);
+    const odd = [null, 7, { type: 79 }, { type: 79, start: '2026-12-20T18:00:00Z', end: '2026-12-20T17:00:00Z' }, { type: '79', start: '2026-12-20T17:00:00Z', end: '2026-12-20T18:00:00Z' }];
+    expect(parseHealthLink(link(v2({ days: [null, 3, { date: 'x' }], activities: odd })), '2026-12-22')).toMatchObject({ days: [], activities: [] });
+  });
+
+  test('a burn is only kept for a finished day, and only when it can be a whole day', async () => {
+    expect(parseHealthLink(link(v2()), '2026-12-20')!.days[0]).not.toHaveProperty('energyBurnedKcal');
+    await applyHealthLink(parseHealthLink(link(v2({ days: [{ date: '2026-12-20', energyBurnedKcal: 400, steps: 10 }] })), '2026-12-22')!);
+    expect(await getHealthDay('2026-12-20')).toEqual({ date: '2026-12-20', steps: 10 });
+    await applyHealthLink(parseHealthLink(link(v2()), '2026-12-22')!);
+    expect(await getHealthDay('2026-12-20')).toMatchObject({ energyBurnedKcal: 2700, steps: 8000 });
+  });
+
+  test('a figure corrected by hand is never replaced, higher or lower', async () => {
+    await putHealthDay({ date: '2026-12-20', steps: 6000, energyBurnedKcal: 2400, typed: ['steps', 'energyBurnedKcal'] });
+    await applyHealthLink(parseHealthLink(link(v2()), '2026-12-22')!);
+    expect(await getHealthDay('2026-12-20')).toMatchObject({ steps: 6000, energyBurnedKcal: 2400, distanceM: 5200 });
+    const text = await (await exportAll()).text();
+    await eraseEverything();
+    await importAll(new File([text], 'b.json'), 'replace');
+    expect((await getHealthDay('2026-12-20'))!.typed).toEqual(['steps', 'energyBurnedKcal']);
+  });
+
+  test('accents arrive as they were written', () => {
+    // As Kotlin sends it: the bytes are UTF-8.
+    const body = { v: 2, days: [], weights: [], activities: [{ type: 74, start: '2026-12-20T17:00:00Z', end: '2026-12-20T18:00:00Z', title: 'Natación' }] };
+    const bytes = String.fromCharCode(...new TextEncoder().encode(JSON.stringify(body)));
+    expect(parseHealthLink(`#health=${TOKEN}.${btoa(bytes)}`, '2026-12-22')!.activities[0]!.title).toBe('Natación');
+  });
+
+  test('reading the same walk twice keeps one', async () => {
+    for (let i = 0; i < 2; i++) await applyHealthLink(parseHealthLink(link(v2()), '2026-12-22')!);
+    expect(await allActivities()).toHaveLength(1);
+  });
+});
+
+describe('testing a Hevy key', () => {
+  const get = (status: number, count: unknown = { workout_count: 12 }) => {
+    const asked: { url: string; key: string | null }[] = [];
+    return { asked, get: (async (url: string, init?: RequestInit) => {
+      asked.push({ url: String(url), key: new Headers(init?.headers).get('api-key') });
+      return new Response(JSON.stringify(String(url).includes('user/info') ? { data: { name: 'someone' } } : count), { status });
+    }) as typeof fetch };
+  };
+  test('a key that works says whose it is and how many workouts there are, and stores nothing', async () => {
+    const s = get(200);
+    expect(await testHevyKey(' my-key ', s.get)).toEqual({ name: 'someone', workouts: 12 });
+    expect(s.asked.every((a) => a.url.startsWith('https://api.hevyapp.com/v1/') && a.key === 'my-key')).toBe(true);
+    expect(getHevyKey()).toBeNull();
+  });
+  test('a count it cannot read is left out rather than failing a key that works', async () => {
+    expect(await testHevyKey('k', get(200, {}).get)).toEqual({ name: 'someone' });
+  });
+  test('a refused key is an error', async () => {
+    await expect(testHevyKey('k', get(401).get)).rejects.toThrow(/key/i);
   });
 });
 

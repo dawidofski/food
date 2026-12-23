@@ -5,7 +5,7 @@ import { applyHealthLink, hasHelper, isPaired, pairWith, takeHealthLink, type He
 type Say = { kind: 'ask'; link: HealthLink } | { kind: 'note'; text: string } | null;
 
 const NO_PROFILE = 'Your weight came through but has nowhere to go yet. Fill in your profile in Settings, and it is added the next time.';
-const NOTHING = 'Health Connect had no steps, sleep or weight for the last 30 days. In Samsung Health open Settings, Health Connect, and allow it to share them.';
+const NOTHING = 'Health Connect had nothing for the last 30 days. In Samsung Health open Settings, Health Connect, and allow it to share them.';
 
 /**
  * Receives what the helper app sends. Silent once connected and working; it speaks up only to ask the first time, or
@@ -19,7 +19,7 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
   const keep = (link: HealthLink) => {
     applyHealthLink(link).then(
       ({ needsProfile }) => {
-        const empty = link.days.length === 0 && link.weights.length === 0;
+        const empty = link.days.length === 0 && link.weights.length === 0 && link.activities.length === 0;
         setSay(empty ? { kind: 'note', text: NOTHING } : needsProfile ? { kind: 'note', text: NO_PROFILE } : null);
         stored.current();
       },
@@ -47,8 +47,8 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
       <section data-testid="health-link" role="status" className="space-y-3 rounded-xl border-2 border-slate-900 dark:border-slate-100 p-4">
         {say.kind === 'ask' ? (
           <>
-            <p className="text-base font-semibold">Take in steps, sleep and weight from Health Connect?</p>
-            <p className="text-sm">{`This link says it is from the Food Diary Health helper${hasHelper() ? ', but not the one connected before. That is normal after installing it again' : ''}. Say yes only if you just opened the helper yourself. It will not be asked again for this one.`}</p>
+            <p className="text-base font-semibold">Show your Samsung Health figures here?</p>
+            <p className="text-sm">{`This link says it is from the Food Diary Health app${hasHelper() ? ', but not the one connected before. That is normal after installing it again' : ''}. Say yes only if you just opened that app yourself. It will not be asked again for this one.`}</p>
             <div className="flex gap-2">
               <button
                 type="button"

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { LABEL_IMAGE_MAX_PX, readLabelPhoto } from '@/ai/deepseek';
+import { LABEL_IMAGE_MAX_PX, readLabelPhoto, type InterpretOptions } from '@/ai/deepseek';
 import type { AiLabel } from '@/ai/schemas';
 import { getApiKey, isLabelPhotoEnabled } from '@/state/aiSettings';
 
@@ -36,6 +36,19 @@ export async function downscale(file: Blob, maxPx = LABEL_IMAGE_MAX_PX): Promise
  * for correction, exactly as if they had been typed.
  */
 export default function LabelPhoto({ onRead }: { onRead: (label: AiLabel) => void }) {
+  return (
+    <PhotoReader
+      read={readLabelPhoto}
+      onRead={onRead}
+      button="Photograph the nutrition label"
+      explains="The photo is sent to DeepSeek. Only the per 100 g column is read, a figure the label does not print is left blank, and every figure is yours to check before it is saved."
+      unreadable="No nutrition table could be read in that photo. Check it shows the per 100 g column, or type the figures in."
+    />
+  );
+}
+
+/** The same photo button for any kind of label. */
+export function PhotoReader<T>({ read, onRead, button, explains, unreadable }: { read: (dataUrl: string, opts: InterpretOptions) => Promise<T[]>; onRead: (label: T) => void; button: string; explains: string; unreadable: string }) {
   const input = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -55,7 +68,7 @@ export default function LabelPhoto({ onRead }: { onRead: (label: AiLabel) => voi
       const key = getApiKey();
       if (key === null) return;
       let refused = false;
-      const [label] = await readLabelPhoto(dataUrl, {
+      const [label] = await read(dataUrl, {
         apiKey: key,
         onFailure: (f) => { if (f !== 'bad-response') refused = true; },
       });
@@ -65,7 +78,7 @@ export default function LabelPhoto({ onRead }: { onRead: (label: AiLabel) => voi
         setNote(
           refused
             ? 'The AI service could not be reached or refused the request, so the label was not read. Typing the figures in still works.'
-            : 'No nutrition table could be read in that photo. Check it shows the per 100 g column, or type the figures in.',
+            : unreadable,
         );
         return;
       }
@@ -84,7 +97,7 @@ export default function LabelPhoto({ onRead }: { onRead: (label: AiLabel) => voi
         accept="image/*"
         capture="environment"
         className="sr-only"
-        aria-label="Photograph a nutrition label"
+        aria-label={button === 'Photograph the nutrition label' ? 'Photograph a nutrition label' : button}
         onChange={(e) => void pick(e.target.files?.[0])}
       />
       <button
@@ -93,11 +106,10 @@ export default function LabelPhoto({ onRead }: { onRead: (label: AiLabel) => voi
         onClick={() => input.current?.click()}
         className="min-h-12 w-full rounded-lg border border-slate-400 dark:border-slate-500 px-4 text-left text-sm disabled:opacity-50"
       >
-        {busy ? 'Reading the label…' : 'Photograph the nutrition label'}
+        {busy ? 'Reading the label…' : button}
       </button>
       <p className="text-xs text-slate-600 dark:text-slate-400">
-        The photo is sent to DeepSeek. Only the per 100 g column is read, a figure the label does not print is
-        left blank, and every figure is yours to check before it is saved.
+        {explains}
       </p>
       {note && <p role="alert" className="text-sm">{note}</p>}
     </div>

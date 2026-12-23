@@ -1,5 +1,3 @@
-import type { NutrientKey } from './nutrients';
-
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'veryActive';
 
 export type Sex = 'male' | 'female' | 'unspecified';
@@ -30,7 +28,7 @@ export type TargetBasis = {
   expenditure: 'formula' | 'reported' | 'observed';
 };
 
-/** The targets a person can replace with a figure of their own: the plain numbers, never the basis, the cap or the micronutrient map. */
+/** The targets a person can replace with a figure of their own: the plain numbers, never the basis or the cap. */
 export type OverridableTargetKey =
   | 'energyKcal' | 'rmrKcal' | 'proteinG' | 'proteinFloorG' | 'fibreG' | 'sodiumMg' | 'satFatG' | 'addedSugarsG' | 'addedSugarsIdealG' | 'transFatG';
 
@@ -53,8 +51,6 @@ export type Targets = {
   addedSugarsG: number;
   addedSugarsIdealG: number;
   transFatG: number;
-  /** Adult reference intakes (not limits) for the micronutrients the dataset carries. See the design document's verification log. */
-  micronutrients: Partial<Record<NutrientKey, number>>;
   /** True when the targets come from the generic fallback basis, not the person's profile. */
   isGeneric: boolean;
   /** Present when the goal's requested weekly rate was reduced, and says which limit applied: the app's maximum rate, the resting-energy floor, or both. Absent when nothing was reduced. */

@@ -21,7 +21,7 @@ async function open(profile = ownerProfile as typeof ownerProfile | null) {
   await screen.findByLabelText(/sleep score/i);
 }
 const sleep = () => screen.getByLabelText(/sleep score/i) as HTMLInputElement;
-const steps = () => screen.getByLabelText(/^steps/i) as HTMLInputElement;
+const steps = () => screen.getByLabelText(/^steps/i, { selector: 'input' }) as HTMLInputElement;
 const burn = () => screen.getByLabelText(/energy burned/i) as HTMLInputElement;
 const type = (el: HTMLInputElement, v: string) => fireEvent.change(el, { target: { value: v } });
 const save = () => fireEvent.click(screen.getByRole('button', { name: /save/i }));
@@ -50,7 +50,7 @@ describe('daily health form', () => {
     await open();
     type(steps(), '8123');
     save();
-    await waitFor(async () => expect(await getHealthDay(DAY)).toEqual({ date: DAY, steps: 8123 }));
+    await waitFor(async () => expect(await getHealthDay(DAY)).toEqual({ date: DAY, steps: 8123, typed: ['steps'] }));
     const row = (await getHealthDay(DAY))!;
     expect('sleepScore' in row).toBe(false);
     expect('energyBurnedKcal' in row).toBe(false);

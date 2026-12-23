@@ -1,9 +1,13 @@
-import { getProfile, healthDaysBetween, lsKey, mergeHealthDays } from '@/data/db';
-import type { HealthDay } from '@/types/health';
+import { getProfile, healthDaysBetween, lsKey, mergeHealthDays, putActivities } from '@/data/db';
+import { REPORTED_BURN_CEILING_KCAL } from '@/domain/expenditure';
+import { computeTargets } from '@/domain/targets';
+import { HEALTH_FIGURES, HEALTH_MAX, type Activity, type HealthDay, type HealthFigure } from '@/types/health';
 import { addNewWeights } from './healthImport';
 
 /**
- * Steps, sleep and weight from Health Connect, handed over by the small helper app (`android/`).
+ * What Health Connect holds, handed over by the small Android app (`android/`): the first version of it sent steps, sleep
+ * and weight (`v: 1`); the second sends everything it may read, walks and workouts included (`v: 2`). Both are accepted,
+ * because an installed one goes on sending what it knew.
  *
  * A web page cannot read Health Connect; only an installed Android app can. The helper reads it and opens this app at
  * its own address with the figures after the `#`. That part of an address is never sent to a server.
@@ -11,11 +15,12 @@ import { addNewWeights } from './healthImport';
  * Any page could link here with figures of its own, so the helper sends a code it made up when it was installed, and
  * nothing is taken in until the person has said yes to that code once.
  */
-export type HealthKind = 'steps' | 'sleep' | 'weight';
+export type HealthKind = 'steps' | 'sleep' | 'weight' | 'exercise' | 'energy' | 'heart' | 'body';
 export type HealthLink = {
   token: string;
   days: HealthDay[];
   weights: { date: string; kg: number }[];
+  activities: Activity[];
   /** What the helper has not been allowed to read. */
   refused: HealthKind[];
 };
@@ -28,6 +33,7 @@ export const HEALTH_LINK_LS = [PAIRED, LAST, REFUSED];
 const MARK = '#health=';
 /** The helper sends thirty days. Anything much longer is not from it. */
 const MAX_ROWS = 100;
+const MAX_ACTIVITIES = 500;
 
 const read = (k: string): string | null => {
   try {
@@ -44,7 +50,7 @@ export const lastHealthLink = (): string | null => read(LAST);
 export const refusedKinds = (): HealthKind[] => kindsIn((read(REFUSED) ?? '').split(','));
 export const pairWith = (token: string): void => localStorage.setItem(PAIRED, token);
 
-const KINDS: HealthKind[] = ['steps', 'sleep', 'weight'];
+const KINDS: HealthKind[] = ['steps', 'sleep', 'weight', 'exercise', 'energy', 'heart', 'body'];
 const kindsIn = (v: unknown): HealthKind[] => (Array.isArray(v) ? KINDS.filter((k) => v.includes(k)) : []);
 
 /** A real calendar day: `2026-02-31` parses as one in March, and a day like that would make the next backup unreadable. */
@@ -56,26 +62,64 @@ function isRealDay(d: string): boolean {
 
 const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
+/** The least a figure can be and still be a reading. Anything else is left out, never corrected. */
+const LEAST: Partial<Record<HealthFigure, number>> = { sleepMinutes: 1, steps: 1, energyBurnedKcal: 1, restingHr: 20, avgHr: 20, maxHr: 20, spo2Pct: 50, systolic: 50, diastolic: 20, vo2max: 5, bodyFatPct: 2, hrvMs: 1 };
+const MOST: Partial<Record<HealthFigure, number>> = { steps: 200_000, energyBurnedKcal: REPORTED_BURN_CEILING_KCAL };
+const ONE_DECIMAL: HealthFigure[] = ['vo2max', 'bodyFatPct', 'spo2Pct'];
+
+function dayFrom(o: Record<string, unknown>, date: string): HealthDay {
+  const row: HealthDay = { date };
+  for (const k of HEALTH_FIGURES) {
+    const v = o[k];
+    // Samsung's own score is never sent, so a figure under that name is not from the app.
+    if (k === 'sleepScore' || !inRange(v, LEAST[k] ?? 0, MOST[k] ?? HEALTH_MAX[k])) continue;
+    row[k] = ONE_DECIMAL.includes(k) ? Math.round(v * 10) / 10 : Math.round(v);
+  }
+  return row;
+}
+
+function activityFrom(v: unknown, now: number): Activity[] {
+  if (typeof v !== 'object' || v === null) return [];
+  const o = v as Record<string, unknown>;
+  const start = typeof o.start === 'string' ? Date.parse(o.start) : NaN;
+  const end = typeof o.end === 'string' ? Date.parse(o.end) : NaN;
+  if (!Number.isInteger(o.type) || !inRange(start, Date.UTC(2000, 0, 1), now + 86_400_000) || !(end > start) || end - start > 2 * 86_400_000) return [];
+  const startAt = new Date(start).toISOString();
+  return [{
+    id: `hc:${startAt}|${o.type as number}`,
+    type: o.type as number,
+    ...(typeof o.title === 'string' && o.title.trim() !== '' ? { title: o.title.trim().slice(0, 80) } : {}),
+    startAt,
+    endAt: new Date(end).toISOString(),
+    ...(inRange(o.kcal, 1, 20_000) ? { kcal: Math.round(o.kcal) } : {}),
+    ...(inRange(o.distanceM, 1, 500_000) ? { distanceM: Math.round(o.distanceM) } : {}),
+    ...(inRange(o.steps, 1, 200_000) ? { steps: Math.round(o.steps) } : {}),
+    ...(inRange(o.avgHr, 20, 250) ? { avgHr: Math.round(o.avgHr) } : {}),
+  }];
+}
+
 /** Reads what the helper sent. Null for anything that is not that; a figure out of range is left out, never corrected. */
 export function parseHealthLink(hash: string, today: string): HealthLink | null {
   if (!hash.startsWith(MARK)) return null;
   try {
     const [token, body] = hash.slice(MARK.length).split('.');
     if (!token || !/^[A-Za-z0-9-]{16,64}$/.test(token) || !body) return null;
-    const o = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/'))) as { v?: unknown; days?: unknown; weights?: unknown; no?: unknown };
-    if (o.v !== 1 || !Array.isArray(o.days) || !Array.isArray(o.weights) || o.days.length > MAX_ROWS || o.weights.length > MAX_ROWS) return null;
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))) as { v?: unknown; days?: unknown; weights?: unknown; activities?: unknown; no?: unknown };
+    if ((o.v !== 1 && o.v !== 2) || !Array.isArray(o.days) || !Array.isArray(o.weights) || o.days.length > MAX_ROWS || o.weights.length > MAX_ROWS) return null;
     const isDay = (d: unknown): d is string => typeof d === 'string' && isRealDay(d) && d <= today;
-    const days = (o.days as unknown[][]).flatMap(([date, steps, sleep]): HealthDay[] => {
-      if (!isDay(date)) return [];
-      const row: HealthDay = {
-        date,
-        ...(inRange(steps, 1, 200_000) ? { steps: Math.round(steps) } : {}),
-        ...(inRange(sleep, 1, 1440) ? { sleepMinutes: Math.round(sleep) } : {}),
-      };
-      return row.steps === undefined && row.sleepMinutes === undefined ? [] : [row];
+    const read = (o.v === 1
+      ? (o.days as unknown[][]).map(([date, steps, sleepMinutes]) => ({ date, steps, sleepMinutes }))
+      : (o.days as unknown[])) as Record<string, unknown>[];
+    const days = read.flatMap((d): HealthDay[] => {
+      if (typeof d !== 'object' || d === null || !isDay(d.date)) return [];
+      const row = dayFrom(d, d.date);
+      // A whole day's burn is only that once the day is over.
+      if (row.date === today) delete row.energyBurnedKcal;
+      return Object.keys(row).length === 1 ? [] : [row];
     });
+    const activities = o.v === 2 && Array.isArray(o.activities) ? o.activities.slice(0, MAX_ACTIVITIES).flatMap((a) => activityFrom(a, Date.now())) : [];
     const weights = (o.weights as unknown[][]).flatMap(([date, kg]) => (isDay(date) && inRange(kg, 20, 400) ? [{ date, kg: Math.round(kg * 10) / 10 }] : []));
-    return { token, days, weights, refused: kindsIn(o.no) };
+    return { token, days, weights, activities, refused: kindsIn(o.no) };
   } catch {
     return null;
   }
@@ -89,28 +133,29 @@ export function takeHealthLink(today: string): HealthLink | null {
   return parseHealthLink(hash, today);
 }
 
+/** Counted through the day and sent again as they grow, so a smaller one is an older or a poorer count and is not taken. */
+const GROWING: HealthFigure[] = ['steps', 'energyBurnedKcal', 'activeKcal', 'distanceM', 'floors'];
+
 /**
- * Stores what arrived. Steps only ever go up: today's count is sent again each time it has grown, and a count the person
- * typed is not replaced by a smaller one. Says when weights had nowhere to go: they are kept in the profile.
+ * Stores what arrived. The figures that grow through a day only ever go up, and one the person typed is never replaced. A
+ * day's burn below the resting rate is not a whole day's (some phones share only what exercise burned), so it is left
+ * out: it would pull the energy target down. Says when weights had nowhere to go: they are kept in the profile.
  */
 export async function applyHealthLink(link: HealthLink): Promise<{ needsProfile: boolean }> {
   const dates = link.days.map((d) => d.date).sort();
   if (dates.length > 0) {
-    const have = new Map((await healthDaysBetween(dates[0]!, dates[dates.length - 1]!)).map((d) => [d.date, d.steps ?? 0]));
-    await mergeHealthDays(link.days.map((d) => (d.steps === undefined ? d : { ...d, steps: Math.max(d.steps, have.get(d.date) ?? 0) })));
+    const have = new Map((await healthDaysBetween(dates[0]!, dates[dates.length - 1]!)).map((d) => [d.date, d]));
+    const resting = computeTargets(await getProfile(), new Date()).rmrKcal;
+    await mergeHealthDays(link.days.map((d) => {
+      const row = { ...d };
+      if (row.energyBurnedKcal !== undefined && row.energyBurnedKcal < resting) delete row.energyBurnedKcal;
+      for (const k of GROWING) if (row[k] !== undefined) row[k] = Math.max(row[k], have.get(d.date)?.[k] ?? 0);
+      return row;
+    }));
   }
+  if (link.activities.length > 0) await putActivities(link.activities);
   await addNewWeights(link.weights);
   localStorage.setItem(REFUSED, link.refused.join(','));
   localStorage.setItem(LAST, new Date().toISOString());
   return { needsProfile: link.weights.length > 0 && (await getProfile()) === null };
-}
-
-/** Opens the helper, which reads Health Connect and comes straight back. Works only from a tap. */
-export const HELPER_LINK = 'intent://sync#Intent;scheme=fooddiaryhealth;package=app.fooddiary.health;end';
-
-/** Where the helper is published: this app's own repository, worked out from the address it is served from. */
-export function helperDownload(host = window.location.hostname, path = window.location.pathname): string | null {
-  const owner = /^([a-z0-9-]+)\.github\.io$/i.exec(host)?.[1];
-  const repo = path.split('/')[1];
-  return owner && repo ? `https://github.com/${owner}/${repo}/releases/download/health-helper/food-diary-health.apk` : null;
 }

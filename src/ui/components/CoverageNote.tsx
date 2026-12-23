@@ -20,6 +20,20 @@ export const NUTRIENT_LABEL: Record<NutrientKey, { name: string; unit: string }>
   vitaminDUg: { name: 'vitamin D', unit: 'µg' },
   vitaminB12Ug: { name: 'vitamin B12', unit: 'µg' },
   folateUg: { name: 'folate', unit: 'µg' },
+  vitaminAUg: { name: 'vitamin A', unit: 'µg' },
+  vitaminEMg: { name: 'vitamin E', unit: 'mg' },
+  vitaminKUg: { name: 'vitamin K', unit: 'µg' },
+  thiaminMg: { name: 'vitamin B1', unit: 'mg' },
+  riboflavinMg: { name: 'vitamin B2', unit: 'mg' },
+  niacinMg: { name: 'vitamin B3', unit: 'mg' },
+  vitaminB6Mg: { name: 'vitamin B6', unit: 'mg' },
+  cholineMg: { name: 'choline', unit: 'mg' },
+  phosphorusMg: { name: 'phosphorus', unit: 'mg' },
+  seleniumUg: { name: 'selenium', unit: 'µg' },
+  copperMg: { name: 'copper', unit: 'mg' },
+  epaDhaMg: { name: 'omega-3 (EPA and DHA)', unit: 'mg' },
+  alaG: { name: 'omega-3 (ALA)', unit: 'g' },
+  caffeineMg: { name: 'caffeine', unit: 'mg' },
 };
 
 function whole(n: number): string {

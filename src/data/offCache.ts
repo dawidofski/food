@@ -75,7 +75,7 @@ export function offProductMeta(barcode: string): { fetchedAt: string; lastModifi
 export type FindResult =
   | { kind: 'found'; product: OffProduct; fromCache: boolean }
   | { kind: 'not-found' }
-  | { kind: 'unusable'; reason: string }
+  | { kind: 'unusable'; reason: string; name?: string }
   | { kind: 'offline'; reason: string }
   | { kind: 'failed'; reason: string };
 

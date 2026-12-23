@@ -1,6 +1,6 @@
 import { cellNumber, parseCsv } from './csv';
 import { localDayKey } from './dayBoundary';
-import type { HealthDay } from '@/types/health';
+import type { HealthDay, HealthFigure } from '@/types/health';
 
 /**
  * Reads the files Samsung Health writes with "Download personal data".
@@ -140,7 +140,7 @@ export function readSamsung(files: SamsungFile[], today: string): SamsungImport 
   const allWeights = new Map<string, number>();
   const read: SamsungImport['read'] = [];
   const notUsed: string[] = [];
-  const figure = (key: Exclude<keyof HealthDay, 'date'>, from: Map<string, number>, before?: string) => {
+  const figure = (key: HealthFigure, from: Map<string, number>, before?: string) => {
     let n = 0;
     for (const [date, v] of from) {
       if (date > today || (before !== undefined && date >= before)) continue;

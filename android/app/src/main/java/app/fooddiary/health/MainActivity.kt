@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 val readings = readHealth(client, granted)
                 if (BuildConfig.DEBUG) Log.i("FoodDiaryHealth", "readings $readings")
                 // How much, never the figures themselves.
-                Log.i("FoodDiaryHealth", "found ${readings.getJSONArray("days").length()} days and ${readings.getJSONArray("weights").length()} weights")
+                Log.i("FoodDiaryHealth", "found ${readings.getJSONArray("days").length()} days, ${readings.getJSONArray("weights").length()} weights and ${readings.getJSONArray("activities").length()} activities")
                 openDiary(diaryAddress(token(), readings))
             } catch (e: CancellationException) {
                 throw e

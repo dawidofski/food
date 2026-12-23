@@ -38,10 +38,12 @@ import {
   ingredientsOperation,
   labelOperation,
   phraseOperation,
+  supplementOperation,
   type AiComponent,
   type AiIngredient,
   type AiLabel,
   type AiOperation,
+  type AiSupplement,
   type AiSuggestion,
 } from './schemas';
 
@@ -214,6 +216,19 @@ export async function readLabelPhoto(dataUrl: string, opts: InterpretOptions): P
       { type: 'image_url', image_url: { url: dataUrl } },
     ],
     { ...opts, maxTokens: 600 },
+  );
+}
+
+/** Read a supplement label from a photograph. Behind the same switch and the same downscaling as a food label. */
+export async function readSupplementPhoto(dataUrl: string, opts: InterpretOptions): Promise<AiSupplement[]> {
+  if (!/^data:image\/(jpeg|png|webp|gif);base64,/.test(dataUrl)) return [];
+  return runOperation(
+    supplementOperation,
+    [
+      { type: 'text', text: 'Read the supplement table in this photograph.' },
+      { type: 'image_url', image_url: { url: dataUrl } },
+    ],
+    { ...opts, maxTokens: 1500, timeoutMs: opts.timeoutMs ?? 20_000 },
   );
 }
 

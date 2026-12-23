@@ -334,8 +334,8 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
     const ownNote = own.length > 0 ? ` Your own figures, not worked out by the app: ${own.join(', ')}.` : '';
     lines.push(
       (typedEnergy
-        ? `Saturated fat, added sugars, trans fat and fibre are worked out as shares of your energy target, which is your own figure${hasRate ? ', so your goal no longer moves them' : ''} (fibre never falls below 30 g). Sodium and the micronutrient reference amounts are fixed amounts and do not move.`
-        : 'Saturated fat, added sugars, trans fat and fibre are worked out as shares of your energy target, so they move when your goal changes it (fibre never falls below 30 g). Sodium and the micronutrient reference amounts are fixed amounts and do not move.') + ownNote,
+        ? `Saturated fat, added sugars, trans fat and fibre are worked out as shares of your energy target, which is your own figure${hasRate ? ', so your goal no longer moves them' : ''} (fibre never falls below 30 g). Sodium is a fixed amount and does not move.`
+        : 'Saturated fat, added sugars, trans fat and fibre are worked out as shares of your energy target, so they move when your goal changes it (fibre never falls below 30 g). Sodium is a fixed amount and does not move.') + ownNote,
     );
   }
   return <SourceList lines={lines} />;

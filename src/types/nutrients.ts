@@ -17,7 +17,21 @@ export type NutrientKey =
   | 'vitaminCMg'
   | 'vitaminDUg'
   | 'vitaminB12Ug'
-  | 'folateUg';
+  | 'folateUg'
+  | 'vitaminAUg'
+  | 'vitaminEMg'
+  | 'vitaminKUg'
+  | 'thiaminMg'
+  | 'riboflavinMg'
+  | 'niacinMg'
+  | 'vitaminB6Mg'
+  | 'cholineMg'
+  | 'phosphorusMg'
+  | 'seleniumUg'
+  | 'copperMg'
+  | 'epaDhaMg'
+  | 'alaG'
+  | 'caffeineMg';
 
 export const NUTRIENT_KEYS: readonly NutrientKey[] = [
   'energyKcal',
@@ -39,6 +53,20 @@ export const NUTRIENT_KEYS: readonly NutrientKey[] = [
   'vitaminDUg',
   'vitaminB12Ug',
   'folateUg',
+  'vitaminAUg',
+  'vitaminEMg',
+  'vitaminKUg',
+  'thiaminMg',
+  'riboflavinMg',
+  'niacinMg',
+  'vitaminB6Mg',
+  'cholineMg',
+  'phosphorusMg',
+  'seleniumUg',
+  'copperMg',
+  'epaDhaMg',
+  'alaG',
+  'caffeineMg',
 ];
 
 /** An absent key means "we do not know this value" — never zero. */

@@ -85,6 +85,7 @@ export default function ScanBarcode({
   onLog,
   onClose,
   onEnterManually,
+  onProduct,
 }: {
   deps?: ScanDeps;
   /** Hands the proposed food to the entry flow, which runs the usual rules, gate and confirmation. */
@@ -92,6 +93,8 @@ export default function ScanBarcode({
   onClose: () => void;
   /** "I will type the nutrition myself", for a product Open Food Facts does not have. */
   onEnterManually: () => void;
+  /** Takes over once a barcode has been looked up, found or not: nothing is reviewed here then. Used for supplements. */
+  onProduct?: (barcode: string, name: string | undefined, why?: string) => void;
 }) {
   const [stage, setStage] = useState<Stage>('entering');
   const [typed, setTyped] = useState('');
@@ -145,6 +148,12 @@ export default function ScanBarcode({
         result = { kind: 'failed', reason: `The lookup failed: ${e instanceof Error ? e.message : String(e)}` };
       }
       if (my !== seq.current) return;
+      if (onProduct) {
+        stopEverything();
+        const name = result.kind === 'found' ? result.product.name : result.kind === 'unusable' ? result.name : undefined;
+        onProduct(barcode, name, name === undefined && 'reason' in result ? result.reason : undefined);
+        return;
+      }
       if (result.kind === 'found') {
         // The camera may have been started again while this was looked up.
         stopEverything();
@@ -162,7 +171,7 @@ export default function ScanBarcode({
           : result.reason,
       );
     },
-    [deps, stopEverything],
+    [deps, stopEverything, onProduct],
   );
 
   const onDetected = useCallback(

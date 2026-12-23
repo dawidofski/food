@@ -1,32 +1,21 @@
 import { useState } from 'react';
 import BehaviourHistory from './BehaviourHistory';
-import Missing from './Missing';
-import WeekTrends from './WeekTrends';
+import Overview from './Overview';
 import WeightView from './WeightView';
 
-type View = 'weight' | 'gaps' | 'week' | 'history';
-
-/**
- * The tab is called Trends, so no view inside it may also be called Trends: a person cannot say where something
- * is when two things share a name. The weekly nutrient view is "This week"; what used to be the Missing screen
- * keeps the job it has left and is named for it.
- */
+type View = 'overview' | 'weight' | 'history';
 const VIEWS: { id: View; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
   { id: 'weight', label: 'Weight' },
-  { id: 'gaps', label: 'Worth a look' },
-  { id: 'week', label: 'This week' },
-  { id: 'history', label: 'Warning history' },
+  { id: 'history', label: 'Warnings' },
 ];
 
-/**
- * One bottom-nav tab for the views that look back over the diary. It opens on "Worth a look", which is where the
- * old Missing screen's remaining job lives, so nothing a person already knows has moved.
- */
-export default function TrendsTab() {
-  const [view, setView] = useState<View>('weight');
+/** The views that look back. The tab is called Trends, so none of them is. */
+export default function TrendsTab({ reloadToken = 0 }: { reloadToken?: number }) {
+  const [view, setView] = useState<View>('overview');
   return (
     <>
-      <div role="group" aria-label="Trends views" className="mx-auto grid w-full max-w-xl grid-cols-2 gap-1 px-4 pt-4">
+      <div role="group" aria-label="Trends views" className="mx-auto grid w-full max-w-xl grid-cols-3 gap-1 px-4 pt-4">
         {VIEWS.map((v) => (
           <button
             key={v.id}
@@ -39,9 +28,8 @@ export default function TrendsTab() {
           </button>
         ))}
       </div>
+      {view === 'overview' && <Overview reloadToken={reloadToken} onWeight={() => setView('weight')} />}
       {view === 'weight' && <WeightView />}
-      {view === 'gaps' && <Missing />}
-      {view === 'week' && <WeekTrends />}
       {view === 'history' && <BehaviourHistory />}
     </>
   );

@@ -15,8 +15,8 @@ The repository is public: never commit secrets or personal profile values. `scri
 
 All of these are optional, and everything brought in stays in the browser's own storage.
 
-- **Health Connect**, through a small Android helper app in `android/`. It reads steps, sleep and weight and opens the
-  diary with them in the part of the address after `#`, which a browser does not send to the server. It is built by
+- **Health Connect**, through a small Android helper app in `android/`. It reads steps, sleep, walks and workouts, energy,
+  heart rate and body measurements, and opens the diary with them in the part of the address after `#`, which a browser does not send to the server. It is built by
   `.github/workflows/` and tested on an Android 14 emulator only.
 - **Hevy**, with the person's own API key, kept on the device and never in a backup, or from Hevy's CSV export.
 - **Samsung Health's own export file**, read on the device.
