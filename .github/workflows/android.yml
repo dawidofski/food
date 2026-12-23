@@ -105,6 +105,7 @@ jobs:
         with:
           name: pictures
           path: pictures
+          retention-days: 14
           if-no-files-found: ignore
 
   publish:
