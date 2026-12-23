@@ -138,7 +138,7 @@ export default function App() {
         </p>
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
-      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} />}
+      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
       {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => setTab('settings')} />}
       {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (

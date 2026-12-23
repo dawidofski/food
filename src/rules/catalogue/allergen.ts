@@ -82,6 +82,12 @@ export function unrecognisedAllergenFlags(flagged: string[]): string[] {
     .map((f) => f.trim());
 }
 
+/** Whether any of these tags is one the person flagged. False is not "free of it": tags have gaps. */
+export function hasFlaggedAllergen(tags: readonly string[], flagged: readonly string[]): boolean {
+  const f = new Set(flagged.flatMap(expandAllergenFlag));
+  return tags.some((t) => f.has(singular(fold(t))));
+}
+
 type Hit = { food: FoodIdentity; tags: string[] };
 
 /**

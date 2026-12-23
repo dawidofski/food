@@ -7,6 +7,8 @@ import type { ReportedExpenditure } from '@/domain/expenditure';
 import { isKnownValue } from '@/domain/nutrients';
 import { computeTargets, currentWeightKg } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS } from '@/domain/totals';
+import { scoreDay } from '@/domain/score';
+import { loadRewards, type Rewards } from '@/state/rewards';
 import { requestPersistenceOnce } from '@/state/persistentStorage';
 import { defaultDeps, type FlowDeps } from '@/state/useEntryFlow';
 import type { Place } from '@/state/useEntryFlow';
@@ -15,6 +17,8 @@ import type { Profile } from '@/types/profile';
 import DayFigures from '@/ui/components/DayFigures';
 import DayIntake from '@/ui/components/DayIntake';
 import DayHealthForm from '@/ui/components/DayHealthForm';
+import CheckInRow from '@/ui/components/CheckInRow';
+import ScoreLine from '@/ui/components/ScoreLine';
 import DayTiles from '@/ui/components/DayTiles';
 import DayWorkouts from '@/ui/components/DayWorkouts';
 import MealSection from '@/ui/components/MealSection';
@@ -62,6 +66,7 @@ export default function Diary({
   onDayShown,
   onAdd,
   onSupplements,
+  onRewards,
 }: {
   deps?: FlowDeps;
   /**
@@ -80,6 +85,8 @@ export default function Diary({
   onAdd?: (place: Place) => void;
   /** Opens the page where supplements are added. */
   onSupplements?: () => void;
+  /** Opens the page with the level and the badges. */
+  onRewards?: () => void;
 }) {
   const now = deps.now();
   // When the day turns while the diary is up, whoever was looking at today goes on looking at today.
@@ -161,6 +168,13 @@ export default function Diary({
     };
   }, [deps, keys, reload, reloadToken]);
 
+  const [rewards, setRewards] = useState<Rewards | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadRewards(deps.now()).then((r) => { if (live) setRewards(r); }, () => undefined);
+    return () => { live = false; };
+  }, [deps, reload, reloadToken, healthToken, todayKey, typed]);
+
   const opened = openId === null ? undefined : entries.find((e) => e.id === openId);
   if (opened) {
     return (
@@ -175,6 +189,11 @@ export default function Diary({
   const dayEntries = entries.filter((e) => dayTotals([e], dayKey).entryCount > 0);
   const byMeal = mealTotals(entries, dayKey);
   const targets = computeTargets(profile, now, reported?.kcal);
+  const scored = dayKey < todayKey ? rewards?.days.find((d) => d.key === dayKey)?.score : undefined;
+  const news = rewards && [
+    ...(rewards.fresh.level !== undefined ? [`reached level ${rewards.fresh.level}`] : []),
+    ...(rewards.fresh.badges.length === 1 ? [`earned the badge ${rewards.fresh.badges[0]!.name}`] : rewards.fresh.badges.length > 1 ? [`earned ${rewards.fresh.badges.length} badges`] : []),
+  ].join(' and ');
   const weightKg = profile ? currentWeightKg(profile) : undefined;
 
   const row = (e: DiaryEntry) => (
@@ -234,6 +253,12 @@ export default function Diary({
 
       <BackupNudge now={deps.now} countEntries={deps.store.countActiveEntries ?? countActiveEntries} />
 
+      {news && onRewards && (
+        <button type="button" onClick={onRewards} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl bg-yolk-400 px-4 py-2 text-left text-sm font-medium text-ink">
+          <span>{`You ${news}`}</span><span className="shrink-0 underline">See</span>
+        </button>
+      )}
+
       {loadError && <p role="alert" className="text-sm text-slate-900 dark:text-slate-100">The diary could not be read, so nothing is shown. Nothing has been lost.</p>}
 
       {loaded && !loadError && (
@@ -243,6 +268,7 @@ export default function Diary({
           targets={targets}
           {...(profile?.activityLevel ? { activityLevel: profile.activityLevel } : {})}
           {...(reported?.days !== undefined ? { reportedDays: reported.days } : {})}
+          score={<ScoreLine key={dayKey} score={scoreDay(totals, dayEntries, targets)} finished={dayKey < todayKey} {...(scored !== undefined ? { given: scored } : {})} />}
           emptyText="Nothing logged on this day."
         />
       )}
@@ -262,6 +288,7 @@ export default function Diary({
       {loaded && !loadError && <DayIntake entries={entries} dayKey={dayKey} profile={profile} targets={targets} now={now} reloadToken={reloadToken} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
 
       <div className="space-y-2 card">
+        <CheckInRow dayKey={dayKey} />
         <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
         <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
         <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => setTyped((n) => n + 1)} />

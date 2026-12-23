@@ -1,21 +1,24 @@
 import { everydayName, everydaySuggestions } from '@/data/everydayFoods';
 import { getFoodByName } from '@/data/foodRepository';
-import { batchWeightKnown } from '@/domain/batches';
+import { batchIsEmpty, batchWeightKnown } from '@/domain/batches';
 import { localDayKey } from '@/domain/dayBoundary';
 import type { FoodLookup, LookupHit } from '@/domain/foodLookup';
 import { mealFromClock } from '@/domain/meals';
 import { parseQuantity } from '@/domain/quantity';
 import { resolveItems } from '@/domain/resolveItems';
+import { hasFlaggedAllergen } from '@/rules/catalogue/allergen';
 import { portionsText } from '@/domain/savedMeals';
+import { dayTotals } from '@/domain/totals';
 import type { DiaryEntry, FoodRef, FoodSource, MealSlot } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
+import type { Targets } from '@/types/profile';
 
 /**
  * What the log sheet offers so that most entries need no typing: foods that match the letters so far, the things this
  * person usually has at this meal, and the last time they had this meal.
  *
- * Nothing here logs anything, and nothing here is a recommendation: it is a count of what is already in the diary,
- * plus a search.
+ * Nothing here logs anything. The first three are a count of what is already in the diary plus a search; `fitsToday` weighs
+ * what is in the diary against the person's own targets for the day.
  */
 
 /** A food put on the plate: which one, and how much. `unit` is what one tap of "1" means. */
@@ -194,4 +197,68 @@ export function lastSameMeal(entries: DiaryEntry[], meal: MealSlot, dayKey: stri
   const refs = that.flatMap((e) => e.items);
   const text = label(refs, lookup);
   return text === undefined ? undefined : { dayKey: day, label: text, refs };
+}
+
+/** Something this person already eats, that suits what is left of the day. */
+export type Fit = { key: string; label: string; refs: FoodRef[]; kcal: number; proteinG?: number; /** What it does for the day, in a few words. */ why: string };
+
+/** Roughly how a day's energy is shared between meals. This app's own split, used only to size what is offered. */
+const SHARE: Record<MealSlot, number> = { breakfast: 0.2, lunch: 0.35, dinner: 0.35, snack: 0.1 };
+const ORDER: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner'];
+
+/**
+ * Up to `limit` things eaten before at this meal, those that suit the rest of the day first: near this meal's share of
+ * the energy left, with the protein, fibre and vegetables still missing, and without passing a limit. Lunches and
+ * dinners stand in for each other. Drinks with alcohol, batches with no portions left and foods tagged with a flagged
+ * allergen are never offered. Nothing is offered once the day's energy is as good as used up.
+ */
+export function fitsToday(entries: DiaryEntry[], meal: MealSlot, dayKey: string, targets: Targets, lookup: FoodLookup, { limit = 3, clock = meal, flagged = [] }: { limit?: number; clock?: MealSlot; flagged?: readonly string[] } = {}): Fit[] {
+  const mine = entries.filter((e) => localDayKey(e.at) === dayKey);
+  const day = dayTotals(mine, dayKey);
+  // Something eaten today has no energy figure, so what is left cannot be said and nothing is offered on it.
+  if (day.entryCount > 0 && day.coverage.energyKcal !== 'known') return [];
+  const left = targets.energyKcal - (day.nutrients.energyKcal ?? 0);
+  if (left < 80) return [];
+  const logged = new Set(mine.map(slotOf));
+  /** Where the day has got to: the meal itself, or for a snack the meal the clock says. */
+  const from = meal === 'snack' ? clock : meal;
+  // Meals before this one that were skipped are not coming any more.
+  const ahead = (from === 'snack' ? [] : ORDER.slice(ORDER.indexOf(from))).filter((m) => m === meal || !logged.has(m));
+  const slots = new Set<MealSlot>([meal, ...ahead, ...(logged.has('snack') ? [] : ['snack' as const])]);
+  const part = SHARE[meal] / [...slots].reduce((n, m) => n + SHARE[m], 0);
+  const budget = left * part;
+  /** Unknown is not missing: with a gap in today's figure nothing is claimed about it. */
+  const missing = (k: 'proteinG' | 'fibreG'): number => (day.entryCount > 0 && day.coverage[k] !== 'known' ? 0 : Math.max(0, targets[k] - (day.nutrients[k] ?? 0)) * part);
+  const room = (k: 'sodiumMg' | 'satFatG' | 'addedSugarsG'): number => targets[k] - (day.nutrients[k] ?? 0);
+  const alike = (m: MealSlot): boolean => m === meal || (meal !== 'snack' && meal !== 'breakfast' && (m === 'lunch' || m === 'dinner'));
+
+  const groups = new Map<string, DiaryEntry>();
+  for (const e of [...entries].sort((a, b) => a.at.localeCompare(b.at))) {
+    if (e.classification?.alcohol || e.items.some((r) => (r.source === 'batch' && batchIsEmpty(r.foodId)) || hasFlaggedAllergen(lookup.get(r.source, r.foodId)?.allergens ?? [], flagged))) continue;
+    if (alike(slotOf(e)) && repeatable(e)) groups.set(e.items.map(keyOf).sort().join('+'), e);
+  }
+  const had = new Set(mine.map((e) => e.items.map(keyOf).sort().join('+')));
+  const rated = [...groups].flatMap(([key, e]) => {
+    const n = e.nutrients;
+    const kcal = n.energyKcal;
+    if (had.has(key) || kcal === undefined || kcal < 30 || kcal > left * 1.05) return [];
+    const helps = (have: number | undefined, want: number): number => (want <= 0 ? 0 : Math.min(1, (have ?? 0) / want));
+    const protein = helps(n.proteinG, missing('proteinG'));
+    const fibre = helps(n.fibreG, missing('fibreG'));
+    const plants = Math.min(1, ((e.fped?.vegCupEq ?? 0) + (e.fped?.fruitCupEq ?? 0)) / 1);
+    const passed = (['sodiumMg', 'satFatG', 'addedSugarsG'] as const).filter((k) => (n[k] ?? 0) > Math.max(room(k), targets[k] * 0.02));
+    /** Near a limit, not knowing what this adds to it is worth saying. */
+    const unsure = (['sodiumMg', 'satFatG', 'addedSugarsG'] as const).find((k) => n[k] === undefined && (room(k) < targets[k] / 4 || day.nutrients[k] === undefined && day.entryCount > 0));
+    const off = Math.abs(kcal - budget) / budget;
+    const rate = protein + 0.6 * fibre + 0.6 * plants - Math.min(1.5, off) - 0.7 * passed.length;
+    const name = { sodiumMg: 'sodium', satFatG: 'saturated fat', addedSugarsG: 'added sugar' } as const;
+    const why = passed.length > 0 ? (room(passed[0]!) < 0 ? `adds more ${name[passed[0]!]}, and you are over the limit already` : `takes you over your ${name[passed[0]!]} limit`)
+      : protein >= 0.9 && missing('proteinG') > 5 ? 'brings the protein this meal needs'
+        : fibre >= 0.9 && missing('fibreG') > 2 ? 'brings the fibre this meal needs'
+          : plants >= 0.8 ? 'plenty of fruit or vegetables' : 'fits the calories left';
+    const note = unsure && passed.length === 0 ? `${why}, but its ${name[unsure]} is not known` : why;
+    const text = label(e.items, lookup);
+    return text === undefined ? [] : [{ rate, fit: { key, label: text, refs: e.items, kcal, ...(n.proteinG !== undefined ? { proteinG: n.proteinG } : {}), why: note } }];
+  });
+  return rated.sort((a, b) => b.rate - a.rate).slice(0, limit).map((x) => x.fit);
 }

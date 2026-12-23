@@ -10,6 +10,7 @@ import { localDayKey } from '@/domain/dayBoundary';
 import { mealFromClock } from '@/domain/meals';
 import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
 import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
+import FitsToday from '@/ui/components/FitsToday';
 import Plate from '@/ui/components/Plate';
 import VoiceInput from '@/ui/components/VoiceInput';
 import { fmtGrams } from '@/ui/format';
@@ -316,6 +317,8 @@ export default function Log({
           <p className="text-xs text-slate-600 dark:text-slate-400">One tap logs it, in the amount you had last time.</p>
         </section>
       )}
+
+      {nothingYet && ready && dayKey === todayKey && <FitsToday deps={deps} history={history} meal={meal} dayKey={dayKey} onLog={(refs) => logRefs(refs, '')} />}
 
       {flow.stage === 'resolving' && <p className="text-sm text-slate-600 dark:text-slate-400">Checking&hellip;</p>}
       {flow.error && !gateOpen && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{flow.error}</p>}

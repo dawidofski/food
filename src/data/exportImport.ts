@@ -3,6 +3,9 @@ import {
   type ImportRows,
 } from '@/data/db';
 import { API_KEY_LS } from '@/state/aiSettings';
+import { readCheckIns } from '@/state/checkIns';
+import { readExperiments } from '@/state/experiments';
+import { mergeRewards } from '@/state/rewards';
 import { HEALTH_LINK_LS } from '@/state/healthLink';
 import { HEVY_KEY_LS, HEVY_STATE_LS, forgetHevySync } from '@/state/hevyKey';
 import { MEAL_SLOTS, type Batch, type CustomFood, type DiaryEntry } from '@/types/diary';
@@ -466,9 +469,22 @@ function lsRestore(snap: Map<string, string>): void {
   for (const [k, v] of snap) localStorage.setItem(k, v);
 }
 
+/** Settings that are really records, where a merge adds the file's to this phone's. Where both have one, this phone's stays. */
+const MERGED: Record<string, (mine: string, theirs: string) => string> = {
+  [lsKey('checkIns')]: (mine, theirs) => {
+    const [a, b] = [readCheckIns(mine), readCheckIns(theirs)];
+    return JSON.stringify(Object.fromEntries([...new Set([...Object.keys(b), ...Object.keys(a)])].map((k) => [k, { ...b[k], ...a[k] }])));
+  },
+  [lsKey('experiments')]: (mine, theirs) => {
+    const a = readExperiments(mine);
+    return JSON.stringify([...a, ...readExperiments(theirs).filter((e) => !a.some((x) => x.id === e.id))].sort((x, y) => (x.start < y.start ? -1 : 1)));
+  },
+  [lsKey('rewards')]: mergeRewards,
+};
+
 /**
  * Validates the whole file, then writes. `merge` adds what is missing and keeps every local row, the
- * local profile and local settings; `replace` makes the store match the file. Counts cover entries,
+ * local profile and local settings, except that check-ins, experiments and rewards are records and are added together; `replace` makes the store match the file. Counts cover entries,
  * custom foods, batches, health days, saved meals, workouts, activities, supplements and doses together. Throws, having changed nothing, if the file is not valid or a
  * store refuses the write.
  */
@@ -487,7 +503,11 @@ export async function importAll(file: File, mode: 'merge' | 'replace'): Promise<
       }
     } else {
       if (parsed.profile && !before.has(PROFILE_LS)) localStorage.setItem(PROFILE_LS, JSON.stringify(parsed.profile));
-      for (const [k, v] of Object.entries(parsed.settings)) if (!before.has(k)) localStorage.setItem(k, v);
+      for (const [k, v] of Object.entries(parsed.settings)) {
+        const mine = before.get(k);
+        if (mine === undefined) localStorage.setItem(k, v);
+        else if (MERGED[k]) localStorage.setItem(k, MERGED[k](mine, v));
+      }
     }
     forgetHevySync();
     return await writeImportedRows(parsed.rows, mode);

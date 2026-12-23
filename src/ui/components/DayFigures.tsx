@@ -1,4 +1,4 @@
-import { useState, type SyntheticEvent } from 'react';
+import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { lsKey } from '@/data/db';
 import { energySourceSentence } from '@/domain/energySource';
 import { isKnownValue } from '@/domain/nutrients';
@@ -174,6 +174,7 @@ export default function DayFigures({
   reportedDays,
   emptyText,
   byMeal,
+  score,
 }: {
   totals: DayTotals;
   targets: Targets;
@@ -184,6 +185,8 @@ export default function DayFigures({
   emptyText: string;
   /** The same day by meal. Given, what is left of the energy and protein comes first and the bars fold away under it. */
   byMeal?: Record<MealGroup, DayTotals>;
+  /** The day's score, one line under the protein. */
+  score?: ReactNode;
 }) {
   // Per-viewer convenience only: these never decide whether the sentences or the bars exist, only whether they start open.
   const [open, toggle] = useFold(OPEN_KEY);
@@ -239,6 +242,7 @@ export default function DayFigures({
               {`Over the day’s limit: ${over.join(', ')}.`}
             </p>
           )}
+          {score}
           <details data-testid="all-bars" open={barsOpen}>
             <summary onClick={toggleBars} className="min-h-11 cursor-pointer py-3 text-sm">Fibre, salt, fat and sugar</summary>
             <div className="space-y-4 pb-1">{bars}</div>

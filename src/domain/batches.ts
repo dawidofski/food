@@ -259,8 +259,8 @@ export function batchToDatasetShape(b: Batch): DatasetFood {
   };
 }
 
-let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string> } = {
-  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(),
+let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string>; empty: Set<string> } = {
+  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(), empty: new Set(),
 };
 
 /** True when part of the figures was read from Open Food Facts. */
@@ -277,11 +277,14 @@ function install(list: Batch[]): void {
     weighed: new Set(list.filter((b) => b.totalCookedGrams !== undefined).map((b) => b.id)),
     custom: new Set(list.filter((b) => b.selfReported).map((b) => b.id)),
     scanned: new Set(list.filter(hasProduct).map((b) => b.id)),
+    empty: new Set(list.filter((b) => b.portionsRemaining <= 0).map((b) => b.id)),
   };
 }
 
 /** False when nobody gave the cooked weight: the portion then has no honest gram figure and none is shown. */
 export const batchWeightKnown = (id: string): boolean => cache.weighed.has(id);
+/** Every portion has been logged. */
+export const batchIsEmpty = (id: string): boolean => cache.empty.has(id);
 export const batchHasCustomIngredient = (id: string): boolean => cache.custom.has(id);
 export const batchHasScannedIngredient = (id: string): boolean => cache.scanned.has(id);
 

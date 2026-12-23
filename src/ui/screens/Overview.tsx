@@ -22,6 +22,7 @@ import type { IntakeKey, SupplementDose } from '@/types/supplement';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import DayBars from '@/ui/components/DayBars';
 import GoalsCard from '@/ui/components/GoalsCard';
+import RewardsCard from '@/ui/components/RewardsCard';
 import IntakeRow, { IntakeLegend } from '@/ui/components/IntakeRow';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import Training from '@/ui/components/Training';
@@ -65,7 +66,7 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
   const [allNutrients, setAllNutrients] = useState(false);
   const [foodsIn, setFoodsIn] = useState(0);
   /** Bumped when a goal changes, so the figures measured against it follow. */
-  const [, setGoalsSet] = useState(0);
+  const [goalsSet, setGoalsSet] = useState(0);
   const at = now();
   const todayKey = localDayKey(at);
 
@@ -130,6 +131,7 @@ export default function Overview({ now = () => new Date(), reloadToken = 0, onWe
   const frame = (body: ReactNode) => (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
       <h1 className="sr-only">Overview</h1>
+      <RewardsCard now={at} reloadToken={reloadToken + goalsSet} />
       {data && v && (
         <GoalsCard profile={data.profile} entries={data.entries} health={data.health} workouts={data.workouts} targets={v.targets} now={at} onChanged={() => setGoalsSet((n) => n + 1)} {...(onWeight ? { onWeight } : {})} {...(onConnect ? { onConnect } : {})} />
       )}

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import BehaviourHistory from './BehaviourHistory';
 import Overview from './Overview';
+import Patterns from './Patterns';
 import WeightView from './WeightView';
 
-type View = 'overview' | 'weight' | 'history';
+type View = 'overview' | 'patterns' | 'weight' | 'history';
 const VIEWS: { id: View; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'patterns', label: 'Patterns' },
   { id: 'weight', label: 'Weight' },
   { id: 'history', label: 'Warnings' },
 ];
@@ -28,6 +30,7 @@ export default function TrendsTab({ reloadToken = 0, onConnect }: { reloadToken?
         ))}
       </div></div>
       {view === 'overview' && <Overview reloadToken={reloadToken} onWeight={() => setView('weight')} {...(onConnect ? { onConnect } : {})} />}
+      {view === 'patterns' && <Patterns reloadToken={reloadToken} />}
       {view === 'weight' && <WeightView />}
       {view === 'history' && <BehaviourHistory />}
     </>
