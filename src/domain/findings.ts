@@ -39,7 +39,7 @@ export const THINGS: readonly Thing[] = [
   { id: 'awakeMinutes', group: 'night', name: 'time awake at night', unit: 'minutes', high: 'nights with a lot of time awake', low: 'nights with little time awake', more: 'lie awake longer', less: 'lie awake less' },
   { id: 'bedtime', group: 'night', name: 'your bedtime', unit: 'clock', high: 'late nights', low: 'early nights', more: 'go to bed later', less: 'go to bed earlier' },
   { id: 'bedShift', group: 'night', name: 'how far your bedtime moves', unit: 'minutes', high: 'nights far from your usual bedtime', low: 'nights close to your usual bedtime' },
-  { id: 'energyScore', group: 'night', name: 'your energy score', unit: 'points', high: 'nights with a high energy score', low: 'nights with a low energy score', fromLow: true, more: 'get a higher energy score', less: 'get a lower energy score' },
+  { id: 'energyScore', group: 'night', name: 'your energy score', unit: 'points', high: '', low: '', more: 'get a higher energy score', less: 'get a lower energy score' },
   { id: 'sleepScore', group: 'night', name: 'sleep score', unit: 'points', high: 'nights with a good sleep score', low: 'nights with a poor sleep score', fromLow: true, more: 'get a better sleep score', less: 'get a lower sleep score' },
   { id: 'restingHr', group: 'night', name: 'resting heart rate', unit: 'bpm', high: 'nights with a higher resting heart rate', low: 'nights with a lower resting heart rate', more: 'have a higher resting heart rate', less: 'have a lower resting heart rate' },
   { id: 'hrvMs', group: 'night', name: 'heart rate variability', unit: 'ms', high: 'nights with high heart rate variability', low: 'nights with low heart rate variability', fromLow: true, more: 'have higher heart rate variability', less: 'have lower heart rate variability' },
@@ -72,7 +72,7 @@ export const THINGS: readonly Thing[] = [
 /** Asked first and judged on their own, so the hundreds of others tried beside them cannot drown them out. */
 const CORE: readonly [x: string, y: string, lag: 0 | 1][] = [
   ['sleepMinutes', 'energyKcal', 0], ['sleepMinutes', 'fatG', 0], ['sleepMinutes', 'addedSugarsG', 0], ['sleepMinutes', 'snackKcal', 0],
-  ['energyScore', 'energyKcal', 0], ['bedShift', 'sleepMinutes', 0], ['bedShift', 'awakeMinutes', 0], ['bedShift', 'energyKcal', 0], ['bedtime', 'energyKcal', 0], ['sleepMinutes', 'steps', 0], ['sleepMinutes', 'lifted', 0],
+  ['bedShift', 'sleepMinutes', 0], ['bedShift', 'awakeMinutes', 0], ['bedShift', 'energyKcal', 0], ['bedtime', 'energyKcal', 0], ['sleepMinutes', 'steps', 0], ['sleepMinutes', 'lifted', 0],
   ['lastMeal', 'sleepMinutes', 1], ['dinnerKcal', 'sleepMinutes', 1], ['lastMeal', 'awakeMinutes', 1], ['lastMeal', 'deepMinutes', 1], ['dinnerKcal', 'awakeMinutes', 1], ['lateCaffeine', 'sleepMinutes', 1], ['caffeineMg', 'deepMinutes', 1],
   ['alcohol', 'sleepMinutes', 1], ['alcohol', 'hrvMs', 1], ['alcohol', 'restingHr', 1], ['breakfastProtein', 'afterBreakfastKcal', 0], ['breakfastProtein', 'snackKcal', 0],
   ['trained', 'proteinG', 0], ['trained', 'energyKcal', 0], ['trained', 'sleepMinutes', 1], ['steps', 'sleepMinutes', 1],
@@ -114,6 +114,8 @@ export type Findings = { found: Finding[]; tried: number; waiting: Waiting[] };
 /** Whether `x` can come before `y`, and how many days before. */
 export function lagsOf(x: Thing, y: Thing): (0 | 1)[] {
   if (x.id === y.id || y.more === undefined || x.id === 'afterBreakfastKcal') return [];
+  // The energy score is made of the night's own figures. Those are tried themselves, and say more than "a low score" does.
+  if (x.id === 'energyScore') return [];
   if (y.id === 'afterBreakfastKcal') return x.id === 'breakfastProtein' ? [0] : [];
   if (x.id === 'breakfastProtein' && y.id === 'snackKcal') return [0];
   switch (x.group) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { installUpdate, lookForUpdate, newerVersion } from '@/state/appUpdate';
+import { installUpdate, lookForUpdate, newerVersion, onLookedForUpdate } from '@/state/appUpdate';
 import { appVersion, onApp, updatesUrl } from '@/state/native';
 
 type Step = { at: 'idle' } | { at: 'looking' } | { at: 'newest' } | { at: 'loading'; share: number } | { at: 'asked' } | { at: 'allow' } | { at: 'failed'; why: string };
@@ -8,6 +8,8 @@ type Step = { at: 'idle' } | { at: 'looking' } | { at: 'newest' } | { at: 'loadi
 export default function UpdateApp({ quiet = false }: { quiet?: boolean }) {
   const [newer, setNewer] = useState(newerVersion);
   const [step, setStep] = useState<Step>({ at: 'idle' });
+  // The app looks by itself after it opens, so the answer often comes when this is already on the screen.
+  useEffect(() => { const show = () => setNewer(newerVersion()); show(); return onLookedForUpdate(show); }, []);
   useEffect(() => onApp('update', (share) => setStep((s) => (s.at === 'loading' ? { at: 'loading', share: Number(share) } : s))), []);
 
   const why = (e: unknown): string => (e as { message?: string } | null)?.message || 'the phone did not say why';

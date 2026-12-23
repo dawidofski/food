@@ -47,14 +47,14 @@ function askedFor(): 'log' | 'scan' | null {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('diary');
-  // Another tab opens at its top, not as far down as the last one was read.
-  useEffect(() => { document.documentElement.scrollTop = 0; }, [tab]);
   /**
    * First run asks for a profile, but only once: it is skippable because the app works on general adult targets
    * without one, and a skip is remembered.
    */
   const blocked = useSyncExternalStore(onDbBlocked, isDbBlocked);
   const [setup, setSetup] = useState<'loading' | 'needed' | 'done'>('loading');
+  // Another tab opens at its top, not as far down as the last one was read. So does the diary after the first questions.
+  useEffect(() => { document.documentElement.scrollTop = 0; }, [tab, setup]);
   useEffect(() => {
     let live = true;
     void getProfile().then((p) => {

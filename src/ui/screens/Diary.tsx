@@ -270,7 +270,7 @@ export default function Diary({
 
       <BackupNudge now={deps.now} countEntries={deps.store.countActiveEntries ?? countActiveEntries} />
 
-      {dayKey === todayKey && <UpdateApp key={reloadToken} quiet />}
+      {dayKey === todayKey && <UpdateApp quiet />}
       {profile && dayKey === todayKey && <BuildPrompt profile={profile} now={now} {...(reported ? { reportedKcal: reported.kcal } : {})} onSaved={(p) => { setProfile(p); onChanged?.(); }} />}
 
       {news && onRewards && (

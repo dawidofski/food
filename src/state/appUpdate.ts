@@ -21,6 +21,13 @@ function kept(): Kept | undefined {
   }
 }
 
+/** Calls back whenever the app has found out which version is newest. */
+const heard = new Set<() => void>();
+export function onLookedForUpdate(f: () => void): () => void {
+  heard.add(f);
+  return () => { heard.delete(f); };
+}
+
 /** The newer version that is known to be there, such as "1.13", or undefined. */
 export function newerVersion(): string | undefined {
   const k = isApp() ? kept() : undefined;
@@ -31,6 +38,7 @@ export function newerVersion(): string | undefined {
 export async function lookForUpdate(now: Date = new Date()): Promise<string | undefined> {
   const latest = await askApp<number>('update.check');
   localStorage.setItem(KEY, JSON.stringify({ latest, at: now.toISOString() } satisfies Kept));
+  heard.forEach((f) => f());
   return newerVersion();
 }
 

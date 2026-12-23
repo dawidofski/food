@@ -384,6 +384,29 @@ describe('a newer version of the app', () => {
     expect(await screen.findByText(/Android now asks whether to update/)).toBeInTheDocument();
   });
 
+  test('the news shows as soon as it comes, on a page that was already open', async () => {
+    await putProfile(ownerProfile);
+    let answer: (v: unknown) => void = () => undefined;
+    const { FoodDiaryAndroid: h } = w as unknown as { FoodDiaryAndroid: { post: (m: string) => void } };
+    const post = h.post;
+    h.post = (m) => { const r = JSON.parse(m); if (r.what === 'update.check') answer = (value) => w.fdNative!({ id: r.id, value }); else post(m); };
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Diary' });
+    await waitFor(() => expect(screen.getByTestId('day-score')).toBeInTheDocument());
+    expect(screen.queryByTestId('update')).toBeNull();
+    await act(async () => { answer(8); });
+    expect(await screen.findByText('Version 1.8 is ready')).toBeInTheDocument();
+  });
+
+  test('the diary opens at its top after the first questions', async () => {
+    render(<App />);
+    await screen.findByLabelText(/date of birth/i);
+    document.documentElement.scrollTop = 400;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /skip for now/i })); });
+    await screen.findByRole('heading', { name: 'Diary' });
+    expect(document.documentElement.scrollTop).toBe(0);
+  });
+
   test('without leave to install it says where to give it, and the button stays', async () => {
     localStorage.setItem('fd.update', JSON.stringify({ latest: 8, at: new Date().toISOString() }));
     answers['update.install'] = () => 'allow';

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest';
 import { dayTable, weekTable } from '@/domain/dayTable';
-import { findLinks } from '@/domain/findings';
+import { findLinks, lagsOf, THINGS } from '@/domain/findings';
 import { chanceOfT, correctForMany, helpsPredict, independentDays, link, ranks } from '@/domain/stats';
 import type { DiaryEntry } from '@/types/diary';
 import type { SupplementDose } from '@/types/supplement';
@@ -57,6 +57,11 @@ describe('on made-up diaries', () => {
       if (f.verdict === 'holds') { hit++; expect(f.low.mean).toBeGreaterThan(f.high.mean); }
     }
     expect(hit / RUNS).toBeGreaterThanOrEqual(0.8);
+  });
+  test('the energy score is only ever what follows, so a short night is named and not hidden behind it', () => {
+    const energy = THINGS.find((t) => t.id === 'energyScore')!;
+    expect(THINGS.flatMap((y) => lagsOf(energy, y))).toEqual([]);
+    expect(lagsOf(THINGS.find((t) => t.id === 'alcohol')!, energy)).toEqual([1]);
   });
   test('under three weeks nothing is judged, and it says how many days there are', () => {
     const f = findLinks(madeUpDays(1, 20));
