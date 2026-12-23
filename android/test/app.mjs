@@ -112,9 +112,11 @@ async function tap(pattern, seconds = 20, lower = false) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
       if (!b || !words.some((w) => pattern.test(w))) continue;
-      // Low on the screen it may lie under the app's own bar, so the page is moved up first, until it moves no further.
-      if (!lower || +b[4] < 2050 || b[0] === before) return b.slice(1).map(Number);
+      // Pressed only where it was found twice, so not while the page still moves. Low on the screen it may lie under the
+      // app's own bar, so there the page is moved up between the two, until it moves no further.
+      if (!lower || b[0] === before) return b.slice(1).map(Number);
       before = b[0];
+      if (+b[4] < 2050) return null;
     }
     if (lower) sh('input swipe 540 1700 540 1100 400');
     return null;
