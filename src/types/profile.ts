@@ -14,11 +14,11 @@ export type TargetBasis = {
   protein: 'efsa-pri' | 'issn-range' | 'custom';
   /**
    * What produced the RESTING rate, and 'custom' when the person set the energy or resting figure themselves. It says
-   * nothing about the whole-day figure: it stays 'mifflin' (or 'katch-mcardle') while `expenditure` is 'reported',
+   * nothing about the whole-day figure: it stays 'mifflin' (or 'katch-mcardle', or 'ten-haaf') while `expenditure` is 'reported',
    * because a reported burn replaces the activity factor, not the equation underneath it. The two must therefore be
    * read together — `energySource.ts` depends on exactly that pairing to write one true sentence.
    */
-  energy: 'mifflin' | 'katch-mcardle' | 'custom';
+  energy: 'mifflin' | 'katch-mcardle' | 'ten-haaf' | 'custom';
   /**
    * What produced the WHOLE-DAY figure. 'formula' is the activity-multiplier guess; 'reported' is the mean of the
    * person's own whole-day energy burn (`reportedExpenditure`), and still says so under a typed energy override, where
@@ -30,7 +30,7 @@ export type TargetBasis = {
 
 /** The targets a person can replace with a figure of their own: the plain numbers, never the basis or the cap. */
 export type OverridableTargetKey =
-  | 'energyKcal' | 'rmrKcal' | 'proteinG' | 'proteinFloorG' | 'fibreG' | 'sodiumMg' | 'satFatG' | 'addedSugarsG' | 'addedSugarsIdealG' | 'transFatG';
+  | 'energyKcal' | 'rmrKcal' | 'proteinG' | 'proteinFloorG' | 'carbG' | 'fatG' | 'fibreG' | 'sodiumMg' | 'satFatG' | 'addedSugarsG' | 'addedSugarsIdealG' | 'transFatG';
 
 export type Targets = {
   energyKcal: number;
@@ -45,6 +45,9 @@ export type Targets = {
   rmrKcal: number;
   proteinG: number;
   proteinFloorG: number;
+  /** What is left of the energy once protein and fat have had theirs. */
+  carbG: number;
+  fatG: number;
   fibreG: number;
   sodiumMg: number;
   satFatG: number;
@@ -64,8 +67,12 @@ export type Profile = {
   dob?: string;
   sex?: Sex;
   activityLevel?: ActivityLevel;
+  /** What the person said about their build. Absent means they were never asked, or have not answered. */
+  build?: 'average' | 'muscular';
   /** Body fat as a percentage of body weight. Absent means unknown, never zero. */
   bodyFatPct?: number;
+  /** Around the waist, in centimetres. Absent means it was never measured. */
+  waistCm?: number;
   /** Absent means no goal stated; it must never be read as `{ kind: 'hold' }`. */
   goal?: Goal;
   weightLog: { date: string; kg: number }[];

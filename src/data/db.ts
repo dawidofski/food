@@ -512,15 +512,18 @@ export async function healthDaysBetween(fromDayKey: string, toDayKey: string): P
 
 /**
  * Writes the given figures into their days in ONE transaction, leaving every other figure of those days as it is. For
- * an import: a file with only steps must not clear a sleep score. A figure typed by hand stays as it was typed.
+ * an import: a file with only steps must not clear a sleep score. A figure typed by hand in a version that asked for them
+ * gives way too, since there is no form left to take it back in.
  */
 export async function mergeHealthDays(days: HealthDay[]): Promise<void> {
   const rows = days.map(validatedHealthDay);
   const tx = (await db()).transaction('healthDays', 'readwrite');
   for (const row of rows) {
     const held = await tx.store.get(row.date);
-    const next = { ...held, ...row };
-    for (const k of held?.typed ?? []) next[k] = held![k]!;
+    const next: HealthDay = { ...held, ...row };
+    const typed = (held?.typed ?? []).filter((k) => row[k] === undefined);
+    if (typed.length > 0) next.typed = typed;
+    else delete next.typed;
     if (HEALTH_FIGURES.some((k) => next[k] !== undefined)) await tx.store.put(next);
   }
   await tx.done;

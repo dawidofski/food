@@ -1,5 +1,6 @@
-import { lsKey, onEraseEverything } from '@/data/db';
+import { getProfile, lsKey, onEraseEverything } from '@/data/db';
 import { localDayKey } from '@/domain/dayBoundary';
+import { hardFrom } from '@/domain/heart';
 import { applyHealthLink, isPaired, pairWith, readingsFrom, unpair } from './healthLink';
 import { askApp } from './native';
 
@@ -50,7 +51,8 @@ onEraseEverything(() => { stopped++; readAt = 0; running = null; });
 
 async function readOnce(): Promise<HealthRead> {
   const asOf = stopped;
-  const a = await askApp<{ state: 'read' | 'refused' | 'missing' | 'update'; readings?: unknown }>('health.read');
+  const hard = hardFrom(await getProfile(), new Date());
+  const a = await askApp<{ state: 'read' | 'refused' | 'missing' | 'update'; readings?: unknown }>('health.read', hard === undefined ? null : { hardFrom: hard });
   if (asOf !== stopped || !isConnected()) return { state: 'skipped' };
   if (a.state !== 'read') return { state: a.state };
   const readings = readingsFrom(a.readings, localDayKey(new Date()));

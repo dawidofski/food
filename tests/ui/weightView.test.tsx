@@ -54,10 +54,8 @@ afterEach(cleanup);
 
 const show = async () => {
   render(<WeightView />);
-  // The form's label only renders once the profile has loaded, so this is the signal that the screen is
-  // showing the person's own data rather than its empty first frame. Waiting on the direction text alone
-  // would read whatever was on screen before the profile arrived.
-  await screen.findByLabelText(/weight for/i);
+  // The form only renders once the profile has loaded, so this is the signal that the screen shows the person's own data.
+  await screen.findByLabelText(/today.s weight/i);
 };
 
 describe('the weight view', () => {
@@ -121,7 +119,7 @@ describe('the weight view', () => {
   test('still saves a weight, as the panel did on the old screen', async () => {
     await putProfile(withWeights([[14, 80]]));
     await show();
-    fireEvent.change(screen.getByLabelText(/weight for/i), { target: { value: '79.4' } });
+    fireEvent.change(screen.getByLabelText(/today.s weight/i), { target: { value: '79.4' } });
     fireEvent.click(screen.getByRole('button', { name: /save weight/i }));
     await waitFor(async () => {
       const p = await getProfile();
@@ -134,8 +132,8 @@ describe('the weight view', () => {
     // "ideal weight", no judgement of any kind.
     await putProfile(withWeights([[28, 101.5], [14, 100.9], [0, 100.2]]));
     const { container } = render(<WeightView />);
-    await screen.findByLabelText(/weight for/i);
-    expect(screen.getByRole('img', { name: /logged weights/i })).toBeInTheDocument();
+    await screen.findByLabelText(/today.s weight/i);
+    expect(screen.getByRole('img', { name: /weigh-in/i })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/bmi|overweight|underweight|obese|ideal weight|healthy weight/i);
   });
 
@@ -191,7 +189,7 @@ describe('the weight view', () => {
     // A Spanish-locale keyboard types 79,4. Refusing it as "not a number" would be false.
     await putProfile(withWeights([[14, 80]]));
     await show();
-    fireEvent.change(screen.getByLabelText(/weight for/i), { target: { value: '79,4' } });
+    fireEvent.change(screen.getByLabelText(/today.s weight/i), { target: { value: '79,4' } });
     fireEvent.click(screen.getByRole('button', { name: /save weight/i }));
     await waitFor(async () => {
       const p = await getProfile();
@@ -202,10 +200,29 @@ describe('the weight view', () => {
   test('refuses an impossible weight and changes nothing', async () => {
     await putProfile(withWeights([[14, 80]]));
     await show();
-    fireEvent.change(screen.getByLabelText(/weight for/i), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText(/today.s weight/i), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: /save weight/i }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     const p = await getProfile();
     expect(p?.weightLog).toHaveLength(1);
+  });
+
+  test('one weigh-in is a graph with a scale and a sentence, not a lone dot', async () => {
+    await putProfile(withWeights([[0, 80]]));
+    await show();
+    expect(screen.getByRole('img', { name: /weigh-in/i })).toBeInTheDocument();
+    expect(screen.getByText(/This is your first weigh-in/)).toBeInTheDocument();
+    expect(screen.getByTestId('weight-goal')).toHaveTextContent('80.0 kg');
+    expect(screen.getByTestId('weight-goal')).toHaveTextContent('No target set');
+  });
+
+  test('saving says what was saved and the figure at the top follows', async () => {
+    await putProfile(withWeights([[14, 80]]));
+    await show();
+    fireEvent.change(screen.getByLabelText(/today.s weight/i), { target: { value: '79.4' } });
+    fireEvent.click(screen.getByRole('button', { name: /save weight/i }));
+    expect(await screen.findByText(/^Saved 79\.4 kg/)).toHaveTextContent('0.6');
+    await waitFor(() => expect(screen.getByTestId('weight-goal')).toHaveTextContent('79.4 kg'));
+    expect(screen.queryByText(/This is your first weigh-in/)).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import { addEntry, allEntriesIncludingTombstones, eraseEverything, putBatch, get
 import { getFoodByName, loadFoods, resetFoodRepository } from '@/data/foodRepository';
 import { localDayKey } from '@/domain/dayBoundary';
 import { mealHint } from '@/domain/parseEntry';
-import { lastFragment, suggestFoods, eatenFoods, usualFor, lastSameMeal } from '@/state/suggest';
+import { lastFragment, suggestFoods, eatenFoods, recentAtMeal, lastSameMeal } from '@/state/suggest';
 import { defaultDeps, undoLogged, type FlowDeps, type Outcome } from '@/state/useEntryFlow';
 import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
 import Log from '@/ui/screens/Log';
@@ -118,15 +118,30 @@ describe('picking instead of typing', () => {
   });
 });
 
-describe('the usual, and the same as last time', () => {
-  test('usual needs two different days in that meal, and leaves corrected entries out', () => {
+describe('quick add, and the same as last time', () => {
+  test('a meal lists what was logged as that meal, newest first, each thing once', () => {
     const toast = [ref('Bread, white, toasted', 27)];
-    const rows = [
-      entry(10, 'breakfast', toast), entry(11, 'breakfast', toast), entry(11, 'breakfast', [ref('Banana, raw', 100)]),
-      entry(11, 'breakfast', [ref('Banana, raw', 100)]), entry(12, 'lunch', [ref('Ham', 40)]), entry(13, 'lunch', [ref('Ham', 40)]),
-      entry(10, 'breakfast', [ref('Honey', 20)], { correctedKeys: ['energyKcal'] }), entry(11, 'breakfast', [ref('Honey', 20)], { correctedKeys: ['energyKcal'] }),
-    ];
-    expect(usualFor(rows, 'breakfast', deps.lookup).map((u) => [u.label, u.days])).toEqual([['Toast', 2]]);
+    const banana = [ref('Banana, raw', 100)];
+    const rows = [entry(10, 'breakfast', toast), entry(11, 'breakfast', banana), entry(13, 'breakfast', toast), entry(14, 'lunch', [ref('Ham', 40)]), entry(12, 'breakfast', [])];
+    expect(recentAtMeal(rows, 'breakfast').map((r) => [r.entry.items[0]!.foodId, localDayKey(r.entry.at), r.days])).toEqual([[toast[0]!.foodId, '2026-12-13', 2], [banana[0]!.foodId, '2026-12-11', 1]]);
+    expect(recentAtMeal(rows, 'dinner')).toEqual([]);
+  });
+
+  test('choosing a meal shows its own list, and one tap logs it again as that meal', async () => {
+    await addEntry(entry(14, 'breakfast', [ref('Banana, raw', 100)], { rawText: '100 g banana' }));
+    await addEntry(entry(14, 'lunch', [ref('Ham', 40)], { rawText: '40 g ham' }));
+    render(<Log deps={deps} />);
+    await press('Lunch');
+    const card = await screen.findByTestId('quick-add');
+    expect(card).toHaveTextContent('Quick add for lunch');
+    expect(within(card).getByRole('button', { name: 'Add 40 g ham' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Add 100 g banana' })).toBeNull();
+    await press('Dinner');
+    expect(await screen.findByText(/What you log as dinner shows up here/)).toBeInTheDocument();
+    await press('Breakfast');
+    await press('Add 100 g banana');
+    const added = (await stored(3)).find((e) => localDayKey(e.at) === '2026-12-16')!;
+    expect(added).toMatchObject({ meal: 'breakfast', items: [expect.objectContaining({ grams: 100 })] });
   });
 
   test('the same meal is the most recent earlier day that had it, whole, within a week', () => {

@@ -50,7 +50,11 @@ export function averageFood(days: readonly DayTotals[], key: NutrientKey): Avera
   };
 }
 
-export function averageHealth(days: readonly HealthDay[], keys: readonly string[], figure: HealthFigure): Average | undefined {
+/** A figure of a day: one that was read in, or one of the two scores worked out from them. */
+export type Measure = HealthFigure | 'energyScore' | 'dayScore';
+export type MeasuredDay = HealthDay & { energyScore?: number; dayScore?: number };
+
+export function averageHealth(days: readonly MeasuredDay[], keys: readonly string[], figure: Measure): Average | undefined {
   const wanted = new Set(keys);
   const v = days.filter((d) => wanted.has(d.date)).map((d) => d[figure]).filter(isKnownValue);
   return v.length === 0 ? undefined : { mean: v.reduce((a, b) => a + b, 0) / v.length, days: v.length, atLeast: false };
@@ -213,10 +217,16 @@ export function movement(workouts: readonly Workout[], activities: readonly Acti
   return out;
 }
 
-/** The first and last weigh-in of a period, when they are different days. */
+/**
+ * How the weight moved over a period: from the last weigh-in before it, or the first in it when there is none within as
+ * many days before, to the newest one.
+ */
 export function weightChange(log: readonly { date: string; kg: number }[], keys: readonly string[], today: string): { from: number; to: number; days: number } | undefined {
-  const rows = log.filter((w) => w.date >= keys[0]! && w.date <= today && Number.isFinite(w.kg)).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const a = rows[0];
+  const usable = log.filter((w) => w.date <= today && Number.isFinite(w.kg)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const rows = usable.filter((w) => w.date >= keys[0]!);
+  if (rows.length === 0) return undefined;
+  const back = usable.filter((w) => w.date < keys[0]!).pop();
+  const a = back && (Date.parse(keys[0]!) - Date.parse(back.date)) / 86_400_000 <= keys.length ? back : rows[0];
   const b = rows[rows.length - 1];
   if (!a || !b || a.date === b.date) return undefined;
   return { from: a.kg, to: b.kg, days: Math.round((Date.parse(b.date) - Date.parse(a.date)) / 86_400_000) };

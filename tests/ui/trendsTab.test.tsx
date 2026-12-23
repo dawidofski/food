@@ -119,7 +119,7 @@ describe('the trends tab and navigation', () => {
     // cannot say where something is. This is the whole point of the rename.
     render(<TrendsTab />);
     const views = within(screen.getByRole('group', { name: 'Trends views' })).getAllByRole('button');
-    expect(views).toHaveLength(4);
+    expect(views.map((b) => b.textContent)).toEqual(['Overview', 'Health', 'Weight', 'Patterns', 'Warnings']);
     expect(views.map((b) => b.textContent)).not.toContain('Trends');
     expect(screen.queryByRole('heading', { name: /^trends$/i })).toBeNull();
   });

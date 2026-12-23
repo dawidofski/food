@@ -10,13 +10,13 @@ import { computeTargets } from '@/domain/targets';
 import { getGoals } from '@/state/goals';
 import { saveProfileEdit } from '@/state/healthImport';
 import { dayTotals } from '@/domain/totals';
-import { DAILY_FLUCTUATION_KG, PROJECTION_WEEKS, weightProjection } from '@/domain/weightProjection';
+import { DAILY_FLUCTUATION_KG, weightProjection } from '@/domain/weightProjection';
 import { HOLDING_KG_PER_WEEK, MIN_SPAN_DAYS, MIN_WEIGH_INS, STALE_AFTER_DAYS, weightTrend } from '@/domain/weightTrend';
 import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import { GoalBar } from '@/ui/components/GoalsCard';
-import WeightChart from '@/ui/components/WeightChart';
+import WeightChart, { change } from '@/ui/components/WeightChart';
 import { fmtDay } from '@/ui/format';
 
 const rate = (n: number): string => `${Math.abs(n).toFixed(2)} kg a week`;
@@ -26,6 +26,10 @@ const signedRate = (n: number): string =>
 
 /** Inside this the two readings are called agreement. This app's own working figure, said on screen. */
 const AGREEMENT_KG_PER_WEEK = 0.1;
+
+const SPANS = [{ days: 30, name: '30 days' }, { days: 90, name: '90 days' }, { days: Infinity, name: 'All' }] as const;
+const dayMs = 86_400_000;
+const age = (date: string, today: string): number => Math.round((Date.parse(today) - Date.parse(date)) / dayMs);
 
 /** Where the expenditure figure came from, in the words the rest of the app uses. */
 const BASIS_WORDS: Record<'formula' | 'reported' | 'observed', string> = {
@@ -43,10 +47,11 @@ const BASIS_WORDS: Record<'formula' | 'reported' | 'observed', string> = {
  * The projection follows the measured rate, never the implied one.
  */
 export default function WeightView() {
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [reportedKcal, setReportedKcal] = useState<number | undefined>(undefined);
   const [reload, setReload] = useState(0);
+  const [span, setSpan] = useState<number>(90);
   const now = new Date();
 
   useEffect(() => {
@@ -66,7 +71,7 @@ export default function WeightView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
-  const targets = computeTargets(profile, now, reportedKcal);
+  const targets = computeTargets(profile ?? null, now, reportedKcal);
 
   const log = (profile?.weightLog ?? []).filter((w) => Number.isFinite(w.kg));
   const trend = weightTrend(log, now);
@@ -81,7 +86,12 @@ export default function WeightView() {
   // A balance needs an expenditure figure that is about THIS person. A general adult's is not, and a resting
   // rate they typed themselves makes the app unable to say where the whole-day figure came from.
   const canStateBalance = !targets.isGeneric && targets.basis.energy !== 'custom';
-  const projection = latest ? weightProjection(trend, latest.kg) : [];
+  const today = localDayKey(now);
+  const drawn = sorted.filter((w) => age(w.date, today) <= span);
+  // Never further ahead than half of what is shown behind it, or the guess would be most of the picture.
+  const behind = drawn[0] ? age(drawn[0].date, today) : 0;
+  const projection = latest ? weightProjection(trend, latest.kg).filter((p) => p.week * 7 <= behind / 2) : [];
+  const target = getGoals().weight?.targetKg;
 
   // The biggest single entries by energy over the window. Arithmetic about energy, nothing more.
   const contributors = entries
@@ -116,20 +126,30 @@ export default function WeightView() {
 
       {latest && <WeightTarget latestKg={latest.kg} date={latest.date} trend={trend} />}
 
-      <section aria-labelledby="dir-h" className="space-y-2">
-        <h2 id="dir-h" className="sr-only">Which way it is going</h2>
-        <p className="text-base" data-testid="weight-direction">{heading}</p>
-        {latest && (
+      <WeightForm profile={profile} today={today} latest={latest} onSaved={() => setReload((n) => n + 1)} />
+
+      <section aria-labelledby="dir-h" className="space-y-3 card">
+        <h2 id="dir-h" className="text-base font-semibold">Over time</h2>
+        {latest && sorted.some((w) => age(w.date, today) > 30) && (
+          <div role="group" aria-label="How far back" className="segments">
+            {SPANS.map((s) => <button key={s.name} type="button" aria-pressed={span === s.days} onClick={() => setSpan(s.days)}>{s.name}</button>)}
+          </div>
+        )}
+        {latest && drawn.length === 0 && <p className="text-sm">No weigh-in in these days. Choose a longer stretch.</p>}
+        {latest && drawn.length > 0 && (
           <WeightChart
-            log={log}
+            log={drawn}
             projection={projection}
+            {...(target !== undefined ? { target } : {})}
             label={
               trend.kind === 'unknown'
-                ? `Your ${log.length} logged weights. Not enough to show a direction yet.`
-                : `Your logged weights over ${trend.spanDays} days, ${trend.kind} about ${rate(trend.kgPerWeek)}, with an estimate of the next ${PROJECTION_WEEKS} weeks at that rate.`
+                ? `${drawn.length === 1 ? 'Your one weigh-in' : `Your ${drawn.length} weigh-ins`} in these days, the last ${latest.kg.toFixed(1)} kg.`
+                : `Your ${drawn.length} weigh-ins in these days, the last ${latest.kg.toFixed(1)} kg, ${trend.kind} about ${rate(trend.kgPerWeek)}.`
             }
           />
         )}
+        {drawn.length === 1 && <p className="text-sm">{log.length === 1 ? 'This is your first weigh-in. The line starts with the next one.' : 'Only one weigh-in in these days. Choose a longer stretch to see the line.'}</p>}
+        <p className="text-sm" data-testid="weight-direction">{heading}</p>
         {projection.length > 0 && (
           <p className="text-xs text-slate-600 dark:text-slate-400">
             The estimate assumes today&rsquo;s eating carries on unchanged. Its band starts at {DAILY_FLUCTUATION_KG} kg,
@@ -138,12 +158,6 @@ export default function WeightView() {
           </p>
         )}
       </section>
-
-      <WeightForm
-        profile={profile}
-        today={localDayKey(now)}
-        onSaved={() => setReload((n) => n + 1)}
-      />
 
       <section aria-labelledby="why-h" className="space-y-2 card">
         <h2 id="why-h" className="text-lg font-semibold">Why</h2>
@@ -211,14 +225,15 @@ export default function WeightView() {
           <p className="text-sm">Nothing logged yet.</p>
         ) : (
           <ul className="text-sm" data-testid="weight-log">
-            {[...sorted].reverse().slice(0, 12).map((w) => (
+            {[...sorted].reverse().slice(0, 12).map((w, i, all) => { const prev = all[i + 1] ?? sorted[sorted.length - 2 - i]; return (
               <li key={w.date} className="flex justify-between border-b border-slate-200 dark:border-slate-800 py-1">
-                <span>{w.date}</span>
-                <span>{`${w.kg.toFixed(1)} kg`}</span>
+                <span>{fmtDay(`${w.date}T12:00:00`)}</span>
+                <span className="tabular-nums">{prev ? <span className="text-slate-600 dark:text-slate-400">{`${change(w.kg - prev.kg)}, `}</span> : null}<span className="font-semibold">{`${w.kg.toFixed(1)} kg`}</span></span>
               </li>
-            ))}
+            ); })}
           </ul>
         )}
+        {sorted.length > 0 && <p className="text-xs text-slate-600 dark:text-slate-400">To correct or remove one, open Settings, Profile, Weight log.</p>}
       </section>
 
     </main>
@@ -243,34 +258,41 @@ function WeightTarget({ latestKg, date, trend }: { latestKg: number; date: strin
   );
 }
 
-/** One weigh-in for today. */
-function WeightForm({ profile, today, onSaved }: { profile: Profile | null; today: string; onSaved: () => void }) {
+/** One weigh-in for today, and what it says beside the one before. */
+function WeightForm({ profile, today, latest, onSaved }: { profile: Profile | null | undefined; today: string; latest: { date: string; kg: number } | undefined; onSaved: () => void }) {
   const [value, setValue] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // A Spanish-locale keyboard types "79,4". Refusing it with "enter a number" would be false: it is a
-    // number, in the notation the owner's phone offers him.
+    // number, in the notation the phone offers.
     const kg = Number(value.trim().replace(',', '.'));
     if (!Number.isFinite(kg) || kg < 20 || kg > 400) {
       setNote('Enter a number of kilograms between 20 and 400.');
       return;
     }
-    if (!profile) return;
+    if (profile === undefined) return;
     setNote(null);
+    const base: Profile = profile ?? { weightLog: [], flaggedAllergens: [], conditions: [] };
+    const before = [...base.weightLog].filter((w) => w.date < today).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const rounded = Math.round(kg * 10) / 10;
-    const weightLog = [...profile.weightLog.filter((w) => w.date !== today), { date: today, kg: rounded }];
-    void saveProfileEdit({ ...profile, weightLog }, profile)
-      .then(() => { setValue(''); onSaved(); })
+    const weightLog = [...base.weightLog.filter((w) => w.date !== today), { date: today, kg: rounded }];
+    void saveProfileEdit({ ...base, weightLog }, profile)
+      .then(() => {
+        setValue('');
+        setSaved(`Saved ${rounded.toFixed(1)} kg.${before ? ` That is ${change(rounded - before.kg)}${Math.abs(rounded - before.kg) < 0.05 ? ' as' : ' than'} on ${fmtDay(`${before.date}T12:00:00`)}.` : ''}`);
+        onSaved();
+      })
       .catch(() => setNote('That could not be saved.'));
   };
 
-  if (profile === null) return <p className="text-sm">Set up your profile to keep a weight log.</p>;
+  if (profile === undefined) return null;
 
   return (
-    <form onSubmit={submit} className="space-y-2">
-      <label htmlFor="weight-kg" className="block text-sm">{`Weight for ${today} (kg)`}</label>
+    <form onSubmit={submit} className="space-y-2 card">
+      <label htmlFor="weight-kg" className="block text-base font-semibold">{latest?.date === today ? 'Today’s weight, again (kg)' : 'Today’s weight (kg)'}</label>
       <div className="flex items-end gap-2">
         <input
           id="weight-kg"
@@ -279,11 +301,12 @@ function WeightForm({ profile, today, onSaved }: { profile: Profile | null; toda
           onChange={(e) => setValue(e.target.value)}
           className="min-h-12 flex-1 rounded-xl border border-slate-500 bg-white dark:bg-slate-900 px-3"
         />
-        <button type="submit" className="min-h-12 rounded-xl border border-slate-900 dark:border-slate-100 px-4 text-sm font-semibold">
+        <button type="submit" className="min-h-12 rounded-xl bg-yolk-400 px-4 text-sm font-semibold text-ink">
           Save weight
         </button>
       </div>
       {note && <p role="alert" className="text-sm">{note}</p>}
+      {saved && !note && <p role="status" className="text-sm">{saved}</p>}
     </form>
   );
 }

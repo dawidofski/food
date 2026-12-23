@@ -5,7 +5,7 @@ import { addEntry, deleteEntry, eraseEverything, lsKey, mergeHealthDays, putProf
 import { exportAll, importAll } from '@/data/exportImport';
 import { localDayKey } from '@/domain/dayBoundary';
 import { addDays } from '@/domain/rewards';
-import { getCheckIns } from '@/state/checkIns';
+import { readCheckIns } from '@/state/checkIns';
 import { getExperiments, saveExperiments } from '@/state/experiments';
 import { loadRewards } from '@/state/rewards';
 import { fitsToday } from '@/state/suggest';
@@ -16,7 +16,6 @@ import { NUTRIENT_KEYS, type NutrientSet } from '@/types/nutrients';
 import { lagsOf, THINGS, type Finding } from '@/domain/findings';
 import { computeTargets } from '@/domain/targets';
 import { sentence } from '@/ui/findingText';
-import CheckInRow from '@/ui/components/CheckInRow';
 import Diary from '@/ui/screens/Diary';
 import Overview from '@/ui/screens/Overview';
 import Patterns from '@/ui/screens/Patterns';
@@ -41,7 +40,7 @@ describe('patterns', () => {
   const thing = (id: string) => THINGS.find((x) => x.id === id)!;
   const f = (x: string, y: string, lag: 0 | 1, low: number, high: number): Finding => ({ id: `${x}${y}`, x: thing(x), y: thing(y), lag, verdict: 'holds', core: true, r: high > low ? 0.5 : -0.5, days: 60, low: { from: 0, to: 1, mean: low, days: 20 }, high: { from: 2, to: 3, mean: high, days: 20 }, halves: true, predicts: 0.1 });
   test('sentences say which way round, when, and only the most telling part', () => {
-    expect(sentence(['sodiumMg', 'proteinG', 'fatG', 'energyKcal', 'addedSugarsG', 'energyLevel'].map((y) => f('sleepMinutes', y, 0, y === 'energyLevel' ? 1 : 9, 5)))).toBe('After short nights, you eat more calories, fat and added sugar and feel more tired.');
+    expect(sentence(['sodiumMg', 'proteinG', 'fatG', 'energyKcal', 'addedSugarsG', 'steps'].map((y) => f('sleepMinutes', y, 0, y === 'steps' ? 1 : 9, 5)))).toBe('After short nights, you eat more calories, fat and added sugar and walk less.');
     expect(sentence([f('breakfastProtein', 'snackKcal', 0, 300, 100)])).toBe('On days with more protein at breakfast, you snack less.');
     expect(sentence([f('alcohol', 'sleepMinutes', 1, 420, 380)])).toBe('After days with alcohol, you sleep less.');
     expect(sentence([f('trained', 'energyKcal', 1, 2300, 2000), f('trained', 'fatG', 1, 90, 70)])).toBe('The day after you train, you eat fewer calories and eat less fat.');
@@ -80,21 +79,11 @@ describe('patterns', () => {
   }, 30_000);
 });
 
-describe('the check-in', () => {
-  test('one tap answers, a second takes it back, and each day keeps its own', async () => {
-    const { rerender } = render(<CheckInRow dayKey="2026-12-01" />);
-    await press('Energy 4 of 5');
-    await press('Hunger 2 of 5');
-    expect(getCheckIns()).toEqual({ '2026-12-01': { energy: 4, hunger: 2 } });
-    await press('Hunger 2 of 5');
-    expect(getCheckIns()).toEqual({ '2026-12-01': { energy: 4 } });
-    rerender(<CheckInRow dayKey="2026-12-02" />);
-    expect(screen.getByRole('button', { name: 'Energy 4 of 5' })).toHaveAttribute('aria-pressed', 'false');
-  });
-  test('nonsense in storage reads as not said', () => {
-    localStorage.setItem(lsKey('checkIns'), JSON.stringify({ '2026-12-01': { energy: 9, hunger: 3 }, bad: { energy: 1 }, '2026-12-02': null }));
-    expect(getCheckIns()).toEqual({ '2026-12-01': { hunger: 3 } });
-  });
+/** How it felt, from a version that asked. */
+const getCheckIns = () => readCheckIns(localStorage.getItem(lsKey('checkIns')));
+test('an old answer that makes no sense reads as not said', () => {
+  localStorage.setItem(lsKey('checkIns'), JSON.stringify({ '2026-12-01': { energy: 9, hunger: 3 }, bad: { energy: 1 }, '2026-12-02': null }));
+  expect(getCheckIns()).toEqual({ '2026-12-01': { hunger: 3 } });
 });
 
 describe('an experiment', () => {
@@ -161,12 +150,14 @@ describe('rewards', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^You .*earned/ })).toBeNull());
   });
 
-  test('the diary shows the score on one line with its parts behind it', async () => {
+  test('the diary shows one score for the day, with its parts behind it', async () => {
     await addEntry(entry(today));
+    await mergeHealthDays([{ date: today, sleepMinutes: 390, steps: 4000 }]);
     render(<Diary />);
     const line = await screen.findByTestId('day-score');
-    expect(within(line).getByText('Score so far')).toBeInTheDocument();
-    expect(line).toHaveTextContent('100 of 100');
+    await waitFor(() => expect(line).toHaveTextContent('Day score so far73 of 100')); // food 100, sleep 70, steps 4,000 of 8,000
+    expect(line).toHaveTextContent('Food100 of 100');
+    expect(line).toHaveTextContent('Sleep70 of 100');
     expect(line).toHaveTextContent('Protein25 of 25');
   });
 

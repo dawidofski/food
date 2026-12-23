@@ -29,6 +29,15 @@ export type HealthDay = {
   bodyFatPct?: number;
   deepMinutes?: number;
   remMinutes?: number;
+  lightMinutes?: number;
+  /** Awake between falling asleep and getting up. 0 is a night without any, where the watch recorded stages. */
+  awakeMinutes?: number;
+  /** When that night began, in minutes after noon of the day before: 690 is 23:30. */
+  bedAt?: number;
+  /** When it ended, in minutes after midnight of this day. */
+  wakeAt?: number;
+  /** Average heart rate during that night. */
+  sleepHr?: number;
   /** The figures typed by hand. A reading from the phone never replaces these. */
   typed?: HealthFigure[];
 };
@@ -39,7 +48,7 @@ export type HealthFigure = Exclude<keyof HealthDay, 'date' | 'typed'>;
 export const HEALTH_MAX: Record<HealthFigure, number> = {
   sleepScore: 100, sleepMinutes: 1440, steps: Infinity, energyBurnedKcal: Infinity, activeKcal: 20_000, distanceM: 500_000,
   floors: 5000, restingHr: 250, avgHr: 250, maxHr: 250, hrvMs: 500, spo2Pct: 100, systolic: 300, diastolic: 200, vo2max: 100,
-  bodyFatPct: 100, deepMinutes: 1440, remMinutes: 1440,
+  bodyFatPct: 100, deepMinutes: 1440, remMinutes: 1440, lightMinutes: 1440, awakeMinutes: 1440, bedAt: 2160, wakeAt: 1440, sleepHr: 250,
 };
 export const HEALTH_FIGURES = Object.keys(HEALTH_MAX) as HealthFigure[];
 
@@ -57,6 +66,9 @@ export type Activity = {
   distanceM?: number;
   steps?: number;
   avgHr?: number;
+  maxHr?: number;
+  /** Minutes with the heart rate at or above what counted as hard for this person when it was read (`src/domain/heart.ts`). */
+  hardMinutes?: number;
 };
 
 export type WorkoutSet = {

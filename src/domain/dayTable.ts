@@ -1,5 +1,6 @@
 import { localDayKey } from '@/domain/dayBoundary';
 import { byDay, wellLogged } from '@/domain/overview';
+import { energyScore } from '@/domain/healthScore';
 import { addDays } from '@/domain/rewards';
 import { volumeOf } from '@/domain/progress';
 import { sessionsOf, minutesOf } from '@/domain/workoutEnergy';
@@ -16,8 +17,6 @@ import type { SupplementDose } from '@/types/supplement';
 export type DayValues = Partial<Record<string, number>>;
 export type DayRow = { key: string; /** Days since 1970, so a gap in the diary is seen as a gap. */ day: number; weekend: 0 | 1; v: DayValues };
 
-export type CheckIn = { energy?: number; hunger?: number };
-
 export type DayTableInput = {
   /** Finished days, oldest first. Today is not one, but its entries before dawn belong to the last of these evenings. */
   keys: readonly string[];
@@ -28,7 +27,6 @@ export type DayTableInput = {
   /** The day training was last read in. Up to the day before it, a day without any is a rest day. */
   trainingRead?: string;
   doses: readonly SupplementDose[];
-  checkIns: Readonly<Record<string, CheckIn>>;
   maintenanceKcal: number;
   /** The day the phone was last read, whose steps may not be the whole day's. */
   cutDay?: string;
@@ -45,7 +43,22 @@ const MEAL_KCAL = 50;
 const DAWN = 4;
 
 const FOOD: readonly NutrientKey[] = ['energyKcal', 'proteinG', 'carbG', 'fatG', 'satFatG', 'sugarsG', 'addedSugarsG', 'fibreG', 'sodiumMg', 'caffeineMg'];
-const HEALTH = ['sleepMinutes', 'deepMinutes', 'remMinutes', 'sleepScore', 'restingHr', 'hrvMs'] as const;
+const HEALTH = ['sleepMinutes', 'deepMinutes', 'remMinutes', 'awakeMinutes', 'sleepScore', 'restingHr', 'hrvMs'] as const;
+
+/** Nights before this one that say when the person usually goes to bed, and how many of them it takes. */
+const BED_NIGHTS = 14;
+const BED_MIN = 5;
+/** How far a bedtime was from the usual one, in minutes, either way. Undefined until there is a usual one. */
+function bedShift(key: string, health: ReadonlyMap<string, HealthDay>): number | undefined {
+  const bed = health.get(key)?.bedAt;
+  if (bed === undefined) return undefined;
+  const before: number[] = [];
+  for (let n = 1; n <= BED_NIGHTS; n++) {
+    const b = health.get(addDays(key, -n))?.bedAt;
+    if (b !== undefined) before.push(b);
+  }
+  return before.length < BED_MIN ? undefined : Math.abs(bed - before.reduce((a, b) => a + b, 0) / before.length);
+}
 
 /** Health Connect's number for a walk, which is not training. */
 const WALK = 79;
@@ -134,9 +147,12 @@ export function dayTable(i: DayTableInput): DayRow[] {
     if (l !== undefined) v.lifted = l;
     // Between the first and the last time it was ticked. Outside that, not ticked may only mean not told.
     for (const s of spans) if (key >= s.first && key <= s.last) v[supplementVar(s.id)] = s.on.has(key) ? 1 : 0;
-    const c = i.checkIns[key];
-    if (c?.energy !== undefined) v.energyLevel = c.energy;
-    if (c?.hunger !== undefined) v.hunger = c.hunger;
+    // Hours on the clock, going on past midnight, so half past twelve comes after half past eleven.
+    if (h?.bedAt !== undefined) v.bedtime = 12 + h.bedAt / 60;
+    const shift = bedShift(key, health);
+    if (shift !== undefined) v.bedShift = shift;
+    const energy = energyScore(key, health);
+    if (energy !== undefined) v.energyScore = energy.score;
     const score = v.energyKcal === undefined ? undefined : i.scoreOf?.(key);
     if (score !== undefined) v.score = score;
     const at = new Date(`${key}T12:00:00`).getDay();

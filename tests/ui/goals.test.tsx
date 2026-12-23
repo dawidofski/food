@@ -10,7 +10,6 @@ import * as fileBackup from '@/state/fileBackup';
 import Overview from '@/ui/screens/Overview';
 import Settings from '@/ui/screens/Settings';
 import WeightView from '@/ui/screens/WeightView';
-import DayHealthForm from '@/ui/components/DayHealthForm';
 import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
 import HealthConnectSource from '@/ui/components/HealthConnectSource';
 import SamsungSource from '@/ui/components/SamsungSource';
@@ -59,7 +58,7 @@ describe('goals', () => {
     await saveWorkouts([{ id: 'hevy:a', title: 'Leg day', startAt: at, exercises: [{ title: 'Squat', sets: [{ type: 'normal', weightKg: 100, reps: 5 }] }] }]);
     render(<Overview />);
     await waitFor(() => expect(screen.getByTestId('goal-steps')).toHaveTextContent('9,000'));
-    expect(screen.getByText('7 h 5 min')).toBeInTheDocument();
+    expect(screen.getByTestId('sum-sleepMinutes')).toHaveTextContent('7 h 5 min');
     expect(screen.getByText('100 kg × 5')).toBeInTheDocument();
     expect(screen.getByText(/Last: Leg day/)).toHaveTextContent('500 kg lifted in total');
   });
@@ -72,19 +71,6 @@ test('a count read before the day was over is left out of the average, and said'
   render(<Overview />);
   await waitFor(() => expect(screen.getByTestId('goal-steps')).toHaveTextContent('10,000'));
   expect(screen.getByText(/read before the day was over/)).toBeInTheDocument();
-});
-
-test('figures that arrive while a day is being filled in do not wipe what is typed', async () => {
-  await mergeHealthDays([{ date: today, steps: 100 }]);
-  const at = (n: number) => <DayHealthForm dayKey={today} profile={null} reloadToken={n} />;
-  const { rerender } = render(at(0));
-  fireEvent.change(await screen.findByLabelText(/^Sleep score/), { target: { value: '81' } });
-  await mergeHealthDays([{ date: today, steps: 900, sleepMinutes: 420 }]);
-  rerender(at(1));
-  await waitFor(() => expect(screen.getByLabelText('Steps')).toHaveValue(900));
-  expect(screen.getByLabelText(/^Sleep score/)).toHaveValue(81);
-  await press(/Save this day/);
-  await waitFor(async () => expect(await getHealthDay(today)).toEqual({ date: today, steps: 900, sleepMinutes: 420, sleepScore: 81, typed: ['sleepScore'] }));
 });
 
 test('the weight page says how far the target is, and the links lead where they say', async () => {
@@ -176,10 +162,13 @@ test('the last workout shows even when nothing at all was recorded in the chosen
   expect(screen.getByText(/Last: Push day/)).toBeInTheDocument();
 });
 
-test('a backup that has stopped opens its closed section in Settings and says so on it', async () => {
+test('a backup that has stopped is said on every tab of Settings but its own, with the way there', async () => {
   vi.spyOn(fileBackup, 'backupStatus').mockResolvedValue({ kind: 'blocked', name: 'diary.json', lastWrittenAt: null });
   render(<Settings />);
-  const says = await screen.findByText('The automatic backup is not running');
-  expect(says.closest('details')).toHaveAttribute('open');
+  expect(await screen.findByText(/The automatic backup is not running/)).toBeInTheDocument();
+  await press('Connections');
+  expect(screen.getByText(/The automatic backup is not running/)).toBeInTheDocument();
+  await press('Open Backup');
+  expect(screen.getByRole('button', { name: 'Backup' })).toHaveAttribute('aria-pressed', 'true');
   vi.restoreAllMocks();
 });

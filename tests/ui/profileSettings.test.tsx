@@ -226,7 +226,7 @@ describe('weight goal', () => {
 
   test('on the general path a hold goal is not told it "cannot move" anything', async () => {
     await open({ ...ownerProfile, weightLog: [], goal: { kind: 'hold' } });
-    const heading = await screen.findByRole('heading', { name: /where your targets come from/i });
+    const heading = await screen.findByText(/^where your targets come from/i);
     const box = heading.parentElement as HTMLElement;
     expect(box.textContent).toMatch(/Your goal is to hold, so it would not move your energy target either way\./);
     expect(box.textContent).not.toMatch(/cannot move/i);
@@ -244,7 +244,7 @@ describe('weight goal', () => {
     ['a negative weight', [{ date: '2026-01-01', kg: -5 }]],
   ])('with %s the figures are general, not attributed to the person, and no offset is claimed', async (_n, weightLog) => {
     await open({ ...ownerProfile, weightLog, goal: { kind: 'lose', rateKgPerWeek: 0.5 } });
-    const heading = await screen.findByRole('heading', { name: /where your targets come from/i });
+    const heading = await screen.findByText(/^where your targets come from/i);
     const box = heading.parentElement as HTMLElement;
     expect(box.textContent).toMatch(/general adult guidelines, not figures worked out for you/i);
     expect(box.textContent).toMatch(/goal cannot move your energy target until a weight is logged/i);

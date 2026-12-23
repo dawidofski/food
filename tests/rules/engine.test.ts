@@ -65,7 +65,7 @@ function ctx(o: Opts = {}): Context {
     },
     targets: {
       energyKcal: 2500,
-      maintenanceKcal: 2500, rmrKcal: 1900, proteinG: 100, proteinFloorG: 80, fibreG: 30, sodiumMg: 2000, satFatG: 28,
+      maintenanceKcal: 2500, rmrKcal: 1900, proteinG: 100, proteinFloorG: 80, carbG: 250, fatG: 70, fibreG: 30, sodiumMg: 2000, satFatG: 28,
       addedSugarsG: 50, addedSugarsIdealG: 25, transFatG: 2, isGeneric: false,
       basis: { protein: 'issn-range', energy: 'mifflin', expenditure: 'formula' },
     },

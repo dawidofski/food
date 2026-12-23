@@ -12,6 +12,14 @@ export function fmtDay(iso: string): string {
   return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** Minutes after noon as a clock time: 690 is "23:30". */
+export const bedText = (afterNoon: number): string => clockText(afterNoon + 720);
+/** Minutes after midnight as a clock time: 440 is "07:20". */
+export function clockText(minutes: number): string {
+  const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
 /** Minutes as "7 h 5 min". */
 export function hoursText(minutes: number): string {
   const m = Math.round(minutes);

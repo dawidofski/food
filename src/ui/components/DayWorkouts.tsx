@@ -1,10 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { activitiesBetween, allWorkouts } from '@/data/db';
-import { activityName } from '@/domain/activityKind';
-import { localDayKey, localDayRange } from '@/domain/dayBoundary';
+import type { ReactNode } from 'react';
+import { activityName, paceText } from '@/domain/activityKind';
 import { volumeOf } from '@/domain/progress';
 import { minutesOf, sessionsOf } from '@/domain/workoutEnergy';
-import type { Activity, Workout, WorkoutSet } from '@/types/health';
+import type { DayHealth } from '@/state/dayHealth';
+import type { Activity, WorkoutSet } from '@/types/health';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 
 const time = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -22,30 +21,28 @@ function setText(s: WorkoutSet): string {
   return `${parts.join(', ') || 'done'}${kind}`;
 }
 
+/** Heart rate in words, for a workout or a walk: highest, average, and the minutes that were hard. */
+const heartText = (h: Pick<Activity, 'avgHr' | 'maxHr' | 'hardMinutes'>): string[] => [
+  ...(h.maxHr !== undefined ? [`heart rate up to ${h.maxHr}${h.avgHr !== undefined ? `, ${h.avgHr} on average` : ''}`] : h.avgHr !== undefined ? [`heart rate ${h.avgHr} on average`] : []),
+  ...(h.hardMinutes !== undefined ? [h.hardMinutes > 0 ? `${h.hardMinutes} min hard` : 'none of it hard'] : []),
+];
+
 type Row = { at: string; node: ReactNode };
 
 /**
  * The day's Hevy workouts, with their exercises on a tap, and the walks, runs and rides the phone or watch recorded.
  * Nothing at all on a day without any: a rest day is not a gap. A gym session both recorded is shown once, as Hevy's.
  */
-export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { dayKey: string; weightKg?: number; reloadToken?: number }) {
-  const [held, setHeld] = useState<{ workouts: Workout[]; activities: Activity[]; key: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    const { fromISO, toISO } = localDayRange(dayKey);
-    Promise.all([allWorkouts(), activitiesBetween(fromISO, toISO)]).then(
-      ([w, activities]) => { if (live) setHeld({ workouts: w.filter((x) => localDayKey(x.startAt) === dayKey), activities, key: dayKey }); },
-      () => undefined,
-    );
-    return () => { live = false; };
-  }, [dayKey, reloadToken]);
-  if (held?.key !== dayKey || (held.workouts.length === 0 && held.activities.length === 0)) return null;
+export default function DayWorkouts({ health: held, weightKg }: { health: DayHealth; weightKg?: number }) {
+  if (held.workouts.length === 0 && held.activities.length === 0) return null;
 
-  const { energy: energyOf, others } = sessionsOf(held.workouts, held.activities, weightKg);
+  const { energy: energyOf, heart: heartOf, others } = sessionsOf(held.workouts, held.activities, weightKg);
   const rows: Row[] = [
     ...held.workouts.map((w): Row => {
       const energy = energyOf.get(w.id);
       const minutes = minutesOf(w);
+      const heart = heartOf.get(w.id);
+      const bests = held.bests.get(w.id) ?? [];
       const volume = volumeOf(w);
       const sets = w.exercises.reduce((n, x) => n + x.sets.filter((s) => s.type !== 'warmup').length, 0);
       return {
@@ -56,12 +53,19 @@ export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { day
               <span className="font-medium">{w.title}</span>
               <span className="block text-sm">
                 {[
+                  time(w.startAt),
                   ...(minutes !== undefined ? [`${minutes} min`] : []),
                   `${sets} set${sets === 1 ? '' : 's'}`,
                   ...(volume > 0 ? [`${fmtAmount(volume)} kg lifted`] : []),
                   ...(energy ? [energy.from === 'recorded' ? `${fmtAmount(energy.kcal)} kcal` : `about ${fmtAmount(energy.kcal)} kcal`] : []),
                 ].join(', ')}
               </span>
+              {heart && <span className="block text-sm">{heartText(heart).join(', ').replace(/^h/, 'H')}</span>}
+              {bests.length > 0 && (
+                <span data-testid="records" className="mt-1 block text-sm font-medium">
+                  {`${bests.length === 1 ? 'New record' : `${bests.length} new records`}: ${bests.map((b) => `${b.title} ${n1(b.kg)} kg × ${b.reps}, was ${n1(b.was)}`).join('; ')}`}
+                </span>
+              )}
             </summary>
             <ul className="space-y-1 pb-2 text-sm">
               {w.exercises.map((x, i) => (
@@ -85,11 +89,12 @@ export default function DayWorkouts({ dayKey, weightKg, reloadToken = 0 }: { day
               time(a.startAt),
               ...(minutesOf(a) !== undefined ? [`${minutesOf(a)} min`] : []),
               ...(a.distanceM !== undefined ? [`${n1(a.distanceM / 1000)} km`] : []),
+              ...(paceText(a) !== undefined ? [paceText(a)!] : []),
               ...(a.steps !== undefined ? [`${fmtAmount(a.steps)} steps`] : []),
               ...(a.kcal !== undefined ? [`${fmtAmount(a.kcal)} kcal`] : []),
-              ...(a.avgHr !== undefined ? [`heart rate ${a.avgHr}`] : []),
             ].join(', ')}
           </span>
+          {heartText(a).length > 0 && <span className="block text-sm">{heartText(a).join(', ').replace(/^h/, 'H')}</span>}
         </div>
       ),
     })),

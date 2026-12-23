@@ -177,7 +177,7 @@ describe('the AI fallback in the add flow', () => {
 
 describe('the settings screen', () => {
   test('states what is sent before the fallback can be enabled, and starts off', () => {
-    render(<Settings />);
+    render(<Settings open="connections" />);
     const text = document.body.textContent ?? '';
     expect(text).toMatch(/DeepSeek/);
     expect(text).toMatch(/third party|outside (your|this) (device|phone)/i);
@@ -190,7 +190,7 @@ describe('the settings screen', () => {
   });
 
   test('saving a key stores it, switches the fallback on and shows only a masked key', async () => {
-    render(<Settings />);
+    render(<Settings open="connections" />);
     fireEvent.change(screen.getByLabelText(/deepseek api key/i), { target: { value: 'test-key-abcd1234' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save key and turn on/i })); });
     expect(getApiKey()).toBe('test-key-abcd1234');
@@ -203,7 +203,7 @@ describe('the settings screen', () => {
   test('the switch turns it off while keeping the key, and clear key removes the key', async () => {
     setApiKey('test-key-abcd1234');
     setAiSwitch(true);
-    render(<Settings />);
+    render(<Settings open="connections" />);
     await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: /use deepseek/i })); });
     expect(isAiEnabled()).toBe(false);
     expect(getApiKey()).toBe('test-key-abcd1234');

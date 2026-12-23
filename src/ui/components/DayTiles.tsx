@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { getHealthDay } from '@/data/db';
+import type { ReactNode } from 'react';
 import { localDayKey } from '@/domain/dayBoundary';
+import { volumeOf } from '@/domain/progress';
+import { minutesOf } from '@/domain/workoutEnergy';
 import type { Targets } from '@/types/profile';
 import type { HealthDay } from '@/types/health';
+import type { DayHealth } from '@/state/dayHealth';
 import { getGoals } from '@/state/goals';
 import { hasHelper, lastHealthLink } from '@/state/healthLink';
 import { isApp } from '@/state/native';
@@ -27,6 +29,7 @@ function rest(d: HealthDay): [string, string][] {
   if (d.distanceM !== undefined) out.push(['Distance', `${one(d.distanceM / 1000)} km`]);
   if (d.floors !== undefined) out.push(['Floors climbed', fmtAmount(d.floors)]);
   if (d.restingHr !== undefined) out.push(['Resting heart rate', String(d.restingHr)]);
+  if (d.sleepHr !== undefined) out.push(['Heart rate asleep', String(d.sleepHr)]);
   if (d.avgHr !== undefined) out.push(['Average heart rate', String(d.avgHr)]);
   if (d.maxHr !== undefined) out.push(['Highest heart rate', String(d.maxHr)]);
   if (d.hrvMs !== undefined) out.push(['Heart rate variability', `${d.hrvMs} ms`]);
@@ -37,52 +40,53 @@ function rest(d: HealthDay): [string, string][] {
   return out;
 }
 
+const readAt = (): Date | undefined => { const t = lastHealthLink(); return t === null ? undefined : new Date(t); };
+
+/** Why a day has no steps or no night yet, or nothing when there is nothing to say. */
+function healthHint(health: DayHealth, todayKey: string): string | undefined {
+  const d = health.day;
+  const lacking = [...(d?.steps === undefined ? ['steps'] : []), ...(d?.sleepMinutes === undefined && d?.sleepScore === undefined ? ['sleep'] : [])];
+  if (lacking.length === 0) return undefined;
+  const at = readAt();
+  // Read on this very day, so its figures are only up to then.
+  if (at && localDayKey(at) === health.key) return `Samsung Health had shared no ${lacking.join(' or ')} for this day by ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`;
+  if (health.key !== todayKey) return undefined;
+  return hasHelper()
+    ? `Nothing read yet today${at ? `; last read ${at.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.${isApp() ? '' : ' Opening the Food Diary Health app fills these in.'}`
+    : isApp() ? 'Steps and sleep fill in from Samsung Health. Connect it in Settings.' : 'Steps and sleep fill in from Samsung Health. Open the Food Diary Health app once and answer Yes to its question here.';
+}
+
 /**
- * Steps, sleep and energy burned for the day, without anything to type. A figure nobody has is a dash, never a zero, and
- * the burn then shows the profile's own estimate and says so.
+ * Steps, energy burned and training for the day, without anything to type. A figure nobody has is a dash, never a zero,
+ * and the burn then shows the profile's own estimate and says so.
  */
-export default function DayTiles({ dayKey, todayKey, targets, reloadToken = 0 }: { dayKey: string; todayKey: string; targets: Targets; reloadToken?: number }) {
-  const [held, setHeld] = useState<{ key: string; day?: HealthDay } | null>(null);
-  useEffect(() => {
-    let live = true;
-    getHealthDay(dayKey).then((day) => { if (live) setHeld({ key: dayKey, ...(day ? { day } : {}) }); }, () => undefined);
-    return () => { live = false; };
-  }, [dayKey, reloadToken]);
-  if (held?.key !== dayKey) return null;
-  const d = held.day ?? { date: dayKey };
+export default function DayTiles({ health, todayKey, targets }: { health: DayHealth; todayKey: string; targets: Targets }) {
+  const d = health.day ?? { date: health.key };
   const goal = getGoals().stepsPerDay;
-  const read = lastHealthLink();
-  const readOn = read === null ? undefined : new Date(read);
-  const clock = readOn?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const more = rest(d);
-  /** Read on this very day, so its figures are only up to then. */
-  const cut = readOn !== undefined && localDayKey(readOn) === dayKey;
-  const lacking = [...(d.steps === undefined ? ['steps'] : []), ...(d.sleepMinutes === undefined && d.sleepScore === undefined ? ['sleep'] : [])];
+  const hint = healthHint(health, todayKey);
+  const { workouts, bests } = health;
+  const minutes = workouts.reduce((n, w) => n + (minutesOf(w) ?? 0), 0);
+  const kg = workouts.reduce((n, w) => n + volumeOf(w), 0);
+  const records = workouts.reduce((n, w) => n + (bests.get(w.id)?.length ?? 0), 0);
 
   return (
-    <section aria-label="Steps, sleep and energy burned" data-testid="day-tiles" className="space-y-2">
+    <section aria-label="Steps, energy burned and training" data-testid="day-tiles" className="space-y-2">
       <div className="grid grid-cols-3 gap-3">
         <Tile id="steps" label="Steps" main={d.steps === undefined ? '–' : fmtAmount(d.steps)}>
           {goal ? `of ${fmtAmount(goal)}` : undefined}
-        </Tile>
-        <Tile id="sleep" label="Sleep" main={d.sleepMinutes !== undefined ? hoursText(d.sleepMinutes).replace(' min', ' m') : d.sleepScore !== undefined ? `${fmtAmount(d.sleepScore)} of 100` : '–'}>
-          {d.sleepMinutes !== undefined && d.sleepScore !== undefined
-            ? `score ${fmtAmount(d.sleepScore)}`
-            : d.deepMinutes !== undefined ? `${hoursText(d.deepMinutes)} deep` : undefined}
         </Tile>
         <Tile id="burned" label="Burned" main={`${d.energyBurnedKcal === undefined ? '~' : ''}${fmtAmount(d.energyBurnedKcal ?? targets.maintenanceKcal)}`}>
           {d.energyBurnedKcal !== undefined ? 'kcal' : `kcal a day, ${targets.basis.expenditure === 'reported' ? 'your recent average' : 'estimated'}`}
           {d.activeKcal !== undefined && `, ${fmtAmount(d.activeKcal)} from moving`}
         </Tile>
+        {workouts.length > 0 ? (
+          <Tile id="trained" label={workouts.length === 1 ? 'Workout' : `${workouts.length} workouts`} main={minutes > 0 ? hoursText(minutes).replace(' min', ' m') : 'Done'}>
+            {[...(kg > 0 ? [`${fmtAmount(kg)} kg lifted`] : []), ...(records > 0 ? [`${records} ${records === 1 ? 'record' : 'records'}`] : [])].join(', ')}
+          </Tile>
+        ) : d.distanceM !== undefined && <Tile id="distance" label="Distance" main={`${one(d.distanceM / 1000)} km`} />}
       </div>
-      {cut && <p className="text-xs text-slate-600 dark:text-slate-400">{`Read at ${clock}.${lacking.length > 0 ? ` Samsung Health had shared no ${lacking.join(' or ')} for this day by then.` : ''}`}</p>}
-      {lacking.length > 0 && dayKey === todayKey && !cut && (
-        <p data-testid="health-hint" className="text-xs text-slate-600 dark:text-slate-400">
-          {hasHelper()
-            ? `Nothing read yet today${readOn ? `; last read ${readOn.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.${isApp() ? '' : ' Opening the Food Diary Health app fills these in.'}`
-            : isApp() ? 'These fill in from Samsung Health. Connect it in Settings.' : 'These fill in from Samsung Health. Open the Food Diary Health app once and answer Yes to its question here.'}
-        </p>
-      )}
+      {hint && <p data-testid="health-hint" className="text-xs text-slate-600 dark:text-slate-400">{hint}</p>}
       {more.length > 0 && (
         <details data-testid="more-health">
           <summary className="min-h-11 cursor-pointer py-3 text-sm">Heart rate, distance and more</summary>

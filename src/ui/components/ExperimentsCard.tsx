@@ -16,7 +16,7 @@ const thingOf = (id: string): Thing => THINGS.find((t) => t.id === id)!;
 const day = (key: string): string => fmtDay(`${key}T12:00:00`);
 const cap = (s: string): string => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 
-/** "hunger the day after": when the thing watched is read. */
+/** "snacks the day after": when the thing watched is read. */
 const watched = (r: Rule, id: string): string => `${thingOf(id).name}${lagOf(r, id) === 0 ? '' : thingOf(id).group === 'night' ? ' that night' : ' the day after'}`;
 
 /** Kept most days without trying, so there would be nothing to compare. */

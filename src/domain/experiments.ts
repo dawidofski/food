@@ -17,9 +17,9 @@ export const RULES: readonly Rule[] = [
   { id: 'noAlcohol', x: 'alcohol', name: 'No alcohol', first: 'sleepMinutes', kept: (v) => v === 0 },
   { id: 'sleep7', x: 'sleepMinutes', name: 'At least 7 hours of sleep', first: 'energyKcal', kept: (v) => v >= 420 },
   { id: 'steps8000', x: 'steps', name: 'At least 8,000 steps', first: 'sleepMinutes', kept: (v) => v >= 8000 },
-  { id: 'fibre30', x: 'fibreG', name: 'At least 30 g of fibre', first: 'hunger', kept: (v) => v >= 30 },
+  { id: 'fibre30', x: 'fibreG', name: 'At least 30 g of fibre', first: 'snackKcal', kept: (v) => v >= 30 },
 ];
-const WATCH = ['sleepMinutes', 'deepMinutes', 'hrvMs', 'restingHr', 'energyLevel', 'hunger', 'energyKcal', 'snackKcal', 'score'];
+const WATCH = ['sleepMinutes', 'deepMinutes', 'awakeMinutes', 'hrvMs', 'restingHr', 'energyScore', 'energyKcal', 'snackKcal', 'score'];
 
 export const EXPERIMENT_DAYS = 14;
 export const BEFORE_DAYS = 28;
@@ -32,7 +32,7 @@ const thing = (id: string): Thing => THINGS.find((t) => t.id === id)!;
 /** What a change can be judged by: only things that come after it. */
 export const watchable = (r: Rule): Thing[] => WATCH.map(thing).filter((y) => lagsOf(thing(r.x), y).length > 0);
 
-/** How many days after the change its outcome is read: tonight's sleep and tomorrow's hunger are both the day after. */
+/** How many days after the change its outcome is read: tonight's sleep and tomorrow's snacks are both the day after. */
 export const lagOf = (r: Rule, watch: string): 0 | 1 => lagsOf(thing(r.x), thing(watch))[0] ?? 0;
 
 export type Progress = {

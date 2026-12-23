@@ -8,7 +8,6 @@ import { getExperiments } from '@/state/experiments';
 import { lastHevySync } from '@/state/hevyKey';
 import { dayTable, supplementVar, weekTable, type DayRow, type WeekRow } from '@/domain/dayTable';
 import { computeTargets } from '@/domain/targets';
-import { getCheckIns } from '@/state/checkIns';
 import { lastHealthLink } from '@/state/healthLink';
 import { loadRewards, scoresOf } from '@/state/rewards';
 
@@ -37,7 +36,7 @@ export async function loadDays(now: Date): Promise<Days> {
     ...(activities.length > 0 ? [dayOf(readAt ?? activities.map((a) => a.startAt).sort().at(-1)!)] : []),
   ].sort()[0];
   const table = dayTable({
-    keys, entries, health, workouts, activities, doses, ...(looked ? { trainingRead: looked } : {}), checkIns: getCheckIns(), maintenanceKcal: computeTargets(profile, now, reported?.kcal).maintenanceKcal,
+    keys, entries, health, workouts, activities, doses, ...(looked ? { trainingRead: looked } : {}), maintenanceKcal: computeTargets(profile, now, reported?.kcal).maintenanceKcal,
     ...(readAt === null ? {} : { cutDay: localDayKey(new Date(readAt)) }), scoreOf: (k) => scores.get(k),
   });
   const from = table.findIndex((r) => Object.keys(r.v).length > 0);

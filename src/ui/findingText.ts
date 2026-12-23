@@ -16,7 +16,6 @@ export function sayValue(v: number, unit: Unit): string {
     case 'ms': return `${fmtAmount(v)} ms`;
     case 'points': return `${Math.round(v)} of 100`;
     case 'percent': return `${Math.round(v)}% of your usual`;
-    case 'of5': return `${v.toFixed(1)} of 5`;
     case 'share': return `${Math.round(v * 100)}% of days`;
     // The food data counts cup equivalents; about 130 g each.
     case 'cups': return `about ${Math.round((v * 130) / 10) * 10} g`;
@@ -31,7 +30,7 @@ export function when(x: Thing, high: boolean, lag: Lag, y: Thing): string {
   if (lag === 'week') return `In weeks you ${x.id === 'trained' ? (high ? 'train more' : 'train less') : high ? x.more : x.less}`;
   const said = high ? x.high : x.low;
   const night = y.group === 'night';
-  if (x.group === 'night') return `After ${said}`;
+  if (x.group === 'night') return `${night ? 'On' : 'After'} ${said}`;
   if (x.group === 'weekend') return lag === 1 ? `After ${high ? 'Saturdays and Sundays' : 'weekdays'}` : high ? 'At the weekend' : 'On weekdays';
   if (x.group === 'food') return lag === 0 ? `On days ${said}` : night ? `After days ${said}` : `The day after a day ${said}`;
   return lag === 0 ? `On days ${said}` : night ? `After days ${said}` : `The day after ${said}`;
@@ -48,7 +47,7 @@ export function outcome(f: Finding): string {
 const list = (v: string[]): string => (v.length < 2 ? v.join('') : `${v.slice(0, -1).join(', ')} and ${v[v.length - 1]!}`);
 
 /** What a person would want to hear first. Everything not named here comes after, strongest first. */
-const FIRST = ['energyKcal', 'fatG', 'addedSugarsG', 'snackKcal', 'energyLevel', 'hunger', 'sleepMinutes', 'steps', 'score'];
+const FIRST = ['energyKcal', 'fatG', 'addedSugarsG', 'snackKcal', 'energyScore', 'sleepMinutes', 'awakeMinutes', 'steps', 'score'];
 const place = (f: Finding): number => { const i = FIRST.indexOf(f.y.id); return i < 0 ? FIRST.length : i; };
 export const inOrder = (fs: readonly Finding[]): Finding[] => [...fs].sort((a, b) => place(a) - place(b) || Math.abs(b.r) - Math.abs(a.r));
 
@@ -84,6 +83,6 @@ export function sideText(f: Finding, side: 'low' | 'high'): string {
 
 /** "sleep and calories the day after": for the links that were looked for, whatever came out. */
 export const pairName = (p: { x: Thing; y: Thing; lag: Lag }): string => {
-  const s = `${p.x.name} and ${p.y.name}${p.lag === 1 ? (p.y.group === 'night' && p.y.id !== 'restingHr' && p.y.id !== 'hrvMs' ? ' that night' : ' the day after') : p.lag === 'week' ? ', week by week' : ''}`;
+  const s = `${p.x.name} and ${p.y.name}${p.lag === 0 && p.x.group === 'night' && p.y.group === 'night' ? ' that night' : p.lag === 1 ? (p.y.group === 'night' && p.y.id !== 'restingHr' && p.y.id !== 'hrvMs' ? ' that night' : ' the day after') : p.lag === 'week' ? ', week by week' : ''}`;
   return `${s[0]!.toUpperCase()}${s.slice(1)}`;
 };

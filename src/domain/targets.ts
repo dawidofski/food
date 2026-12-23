@@ -40,12 +40,33 @@ const SODIUM_MG = 2000; // WHO
  *
  * ISSN range: Jager et al., "International Society of Sports Nutrition Position Stand: protein and exercise", J Int Soc
  * Sports Nutr 2017;14:20, Position 2: "an overall daily protein intake in the range of 1.4-2.0 g protein/kg body
- * weight/day". Its basis is stated to be body weight. A weight-loss goal takes the top of the range; every other case
- * takes the middle.
+ * weight/day". Its basis is stated to be body weight. A weight-loss goal and a muscular build take the top of the range;
+ * every other case takes the middle.
  */
 const PROTEIN_EFSA_PRI_G_PER_KG = 0.83;
 const PROTEIN_ISSN_MID_G_PER_KG = 1.7;
 const PROTEIN_ISSN_TOP_G_PER_KG = 2.0;
+
+/**
+ * Fat as a share of energy. EFSA's reference range for adults is 20 to 35% for fat and 45 to 60% for carbohydrate (EFSA
+ * Journal 2010;8(3):1461 and 1462). 30% is the app's own choice inside the first; carbohydrate is what is then left after
+ * protein, so on a deficit with a lot of protein it can come out under EFSA's 45%.
+ */
+const FAT_SHARE = 0.3;
+function energyMacros(energy: number, proteinG: number, typedFatG?: number): Pick<Targets, 'carbG' | 'fatG'> {
+  const fatG = typedFatG ?? Math.round((FAT_SHARE * energy) / 9);
+  return { fatG, carbG: Math.max(0, Math.round((energy - 4 * proteinG - 9 * fatG) / 4)) };
+}
+
+/**
+ * Resting energy of someone muscular who trains a lot, without a body-fat figure: ten Haaf and Weijs, "Resting energy
+ * expenditure prediction in recreational athletes of 18-35 years", PLoS ONE 2014;9(10):e108460, their weight-based
+ * equation. In that group the general equations, Mifflin-St Jeor among them, were within 10% of the measured rate for
+ * fewer than half of the people; this one was for 83% of the men and 76% of the women.
+ */
+const TEN_HAAF_MALE: Record<Sex, number> = { male: 1, female: 0, unspecified: 0.5 };
+const tenHaaf = (heightCm: number, weightKg: number, age: number, sex: Sex): number =>
+  11.936 * weightKg + 587.728 * (heightCm / 100) - 8.129 * age + 191.027 * TEN_HAAF_MALE[sex] + 29.279;
 
 function isPositive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0;
@@ -152,13 +173,15 @@ function derive(
   goal?: Goal,
   bodyFatPct?: number,
   reportedKcal?: number,
+  muscular = false,
 ): Targets {
-  // Katch-McArdle: 370 + 21.6 x lean kg, when a plausible body-fat percentage is known; otherwise Mifflin-St Jeor.
+  // Katch-McArdle: 370 + 21.6 x lean kg, when a plausible body-fat percentage is known. Without one, the athletes' equation
+  // for someone who says they are muscular, and Mifflin-St Jeor for everyone else.
   const bf = usableBodyFatPct(bodyFatPct);
   const rmr =
     bf !== undefined
       ? 370 + 21.6 * (weightKg * (1 - bf / 100))
-      : 10 * weightKg + 6.25 * heightCm - 5 * age + SEX_CONSTANT[sex];
+      : muscular ? tenHaaf(heightCm, weightKg, age, sex) : 10 * weightKg + 6.25 * heightCm - 5 * age + SEX_CONSTANT[sex];
   // A reported burn is the person's own measured whole-day figure and replaces the activity-multiplier guess. A stranger's
   // is meaningless, so the generic basis ignores it, the same gate the goal and protein use.
   // The `!isGeneric` half is a guard, not a live branch: the only generic caller is `genericTargets`, which passes no
@@ -177,22 +200,24 @@ function derive(
   const exercises = activity !== 'sedentary' && !isGeneric;
   const proteinPerKg = !exercises
     ? PROTEIN_EFSA_PRI_G_PER_KG
-    : goal?.kind === 'lose'
+    : goal?.kind === 'lose' || muscular
       ? PROTEIN_ISSN_TOP_G_PER_KG
       : PROTEIN_ISSN_MID_G_PER_KG;
+  const proteinG = Math.round(proteinPerKg * weightKg);
   return {
     rmrKcal: Math.round(rmr),
     energyKcal: energy,
     maintenanceKcal: maintenance,
     // Protein is sourced (see the constants above). The fibre rule inside `sharesOfEnergy` is still the app's own
     // working figure.
-    proteinG: Math.round(proteinPerKg * weightKg),
+    proteinG,
     proteinFloorG: Math.round(PROTEIN_EFSA_PRI_G_PER_KG * weightKg),
+    ...energyMacros(energy, proteinG),
     ...sharesOfEnergy(energy),
     sodiumMg: SODIUM_MG,
     isGeneric,
     ...(adjusted.capped ? { goalCapped: adjusted.capped } : {}),
-    basis: { protein: exercises ? 'issn-range' : 'efsa-pri', energy: bf !== undefined ? 'katch-mcardle' : 'mifflin', expenditure: reported !== undefined ? 'reported' : 'formula' },
+    basis: { protein: exercises ? 'issn-range' : 'efsa-pri', energy: bf !== undefined ? 'katch-mcardle' : muscular ? 'ten-haaf' : 'mifflin', expenditure: reported !== undefined ? 'reported' : 'formula' },
   };
 }
 
@@ -216,7 +241,7 @@ export function computeTargets(p: Profile | null, on: Date, reportedKcal?: numbe
     age >= 0 &&
     sex !== undefined && Object.hasOwn(SEX_CONSTANT, sex) &&
     activityLevel !== undefined && Object.hasOwn(ACTIVITY_FACTORS, activityLevel)
-      ? derive(heightCm, weight, age, sex, activityLevel, false, p.goal, p.bodyFatPct, reportedKcal)
+      ? derive(heightCm, weight, age, sex, activityLevel, false, p.goal, p.bodyFatPct, reportedKcal, p.build === 'muscular')
       : undefined;
   // Belt and braces: any non-finite derived target falls back to generic.
   const base =
@@ -235,7 +260,8 @@ export function computeTargets(p: Profile | null, on: Date, reportedKcal?: numbe
   // it. The recomputed shares go on FIRST and the person's own overrides on top, so a limit they typed themselves is
   // never recalculated out from under them. A typed resting rate is not a typed energy target and does not reach here.
   const shares: Partial<EnergyShares> = overrides.energyKcal === undefined ? {} : sharesOfEnergy(overrides.energyKcal);
-  const merged: Targets = { ...base, ...shares, ...overrides, basis, isGeneric: base.isGeneric };
+  const macros = energyMacros(overrides.energyKcal ?? base.energyKcal, overrides.proteinG ?? base.proteinG, overrides.fatG);
+  const merged: Targets = { ...base, ...shares, ...macros, ...overrides, basis, isGeneric: base.isGeneric };
   // A typed energy figure replaces the goal's result, so "the goal was reduced" no longer describes it.
   if (overrides.energyKcal !== undefined) delete merged.goalCapped;
   return merged;

@@ -120,7 +120,7 @@ export default function RewardsCard({ now, reloadToken = 0 }: { now: Date; reloa
         <summary className="min-h-11 cursor-pointer py-3 text-sm">How points work</summary>
         <div className="space-y-2 pb-1 text-sm">
           <p>A whole day logged gives 30 points whatever you ate, plus its score out of 100 once the day is over. It counts as whole from half of the calories you use in a day; with less it gives 10, and a challenge won gives 100.</p>
-          <p>{`A good day scores ${GOOD_SCORE} or more. ${GOOD_DAYS} of them keep your week, so a bad day or two costs nothing. Eating far less than your target scores lower, not higher.`}</p>
+          <p>{`A good day has a food score of ${GOOD_SCORE} or more. ${GOOD_DAYS} of them keep your week, so a bad day or two costs nothing. Eating far less than your target scores lower, not higher.`}</p>
         </div>
       </details>
     </section>

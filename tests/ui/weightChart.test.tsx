@@ -33,7 +33,7 @@ describe('the weight chart', () => {
   test('marks the projection as an estimate, visibly and apart from the measured line', () => {
     const { container } = render(<WeightChart log={steady} projection={projection} label="x" />);
     // Said in words where a person reads it, not only in the accessible name.
-    expect(screen.getByText(/an estimate of where this rate would lead, not a\s+measurement/i)).toBeInTheDocument();
+    expect(screen.getByText(/an estimate of where this rate leads, not a\s+measurement/i)).toBeInTheDocument();
     // And drawn differently: the projection is dashed, the measured line is not.
     const dashed = container.querySelectorAll('[stroke-dasharray]');
     expect(dashed.length).toBeGreaterThan(0);

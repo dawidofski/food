@@ -38,6 +38,8 @@ export function energySourceSentence(
   const resting =
     basis.energy === 'katch-mcardle'
       ? 'the Katch-McArdle equation, using your body-fat percentage'
+      : basis.energy === 'ten-haaf'
+      ? 'an equation made from people who train a lot (ten Haaf and Weijs, 2014, ages 18 to 35), because you said you are muscular'
       : 'the Mifflin-St Jeor equation';
   if (basis.expenditure === 'reported') {
     const over = reportedDays === undefined ? 'the days you reported' : `${reportedDays} of the last ${WINDOW_DAYS} days, ending yesterday`;

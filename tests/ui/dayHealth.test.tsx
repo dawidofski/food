@@ -1,288 +1,143 @@
 import 'fake-indexeddb/auto';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { eraseEverything, getHealthDay, healthDaysBetween, putHealthDay } from '@/data/db';
-import { REPORTED_BURN_CEILING_KCAL, reportedExpenditure } from '@/domain/expenditure';
-import { computeTargets } from '@/domain/targets';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { eraseEverything, getProfile, lsKey, mergeHealthDays, putActivities, putProfile, saveWorkouts } from '@/data/db';
+import { lastNDayKeys, localDayKey } from '@/domain/dayBoundary';
+import { workoutFromApi } from '@/domain/hevy';
+import type { Workout } from '@/types/health';
 import Diary from '@/ui/screens/Diary';
-import { last7DayKeys } from '@/domain/dayBoundary';
-import DayHealthForm from '@/ui/components/DayHealthForm';
+import HealthProfile from '@/ui/screens/HealthProfile';
+import Overview from '@/ui/screens/Overview';
 import { ownerProfile } from '../fixtures/profile';
 
-const DAY = '2026-11-16';
-const NOW = new Date('2026-11-17T12:00:00');
-const rmr = computeTargets(ownerProfile, NOW).rmrKcal;
+const keys = lastNDayKeys(new Date(), 70);
+const back = (n: number) => keys[keys.length - 1 - n]!;
+const at = (day: string, time: string) => new Date(`${day}T${time}`).toISOString();
+const push = (id: string, day: string, kg: number): Workout => ({ id, title: 'Push day', startAt: at(day, '18:00:00'), endAt: at(day, '19:00:00'), exercises: [{ title: 'Bench Press', sets: [{ type: 'normal', weightKg: kg, reps: 5 }, { type: 'normal', weightKg: kg, reps: 5 }] }] });
+const press = async (name: string | RegExp) => { const b = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(b); }); };
+const goTo = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  const label = new Date(y!, m! - 1, d!).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Days' })).getByRole('button', { name: new RegExp(`^${label}`) }));
+};
 
-beforeEach(async () => { await eraseEverything(); });
-afterEach(cleanup);
+beforeEach(eraseEverything);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-async function open(profile = ownerProfile as typeof ownerProfile | null) {
-  render(<DayHealthForm dayKey={DAY} profile={profile} now={NOW} />);
-  await screen.findByLabelText(/sleep score/i);
-}
-const sleep = () => screen.getByLabelText(/sleep score/i) as HTMLInputElement;
-const steps = () => screen.getByLabelText(/^steps/i, { selector: 'input' }) as HTMLInputElement;
-const burn = () => screen.getByLabelText(/energy burned/i) as HTMLInputElement;
-const type = (el: HTMLInputElement, v: string) => fireEvent.change(el, { target: { value: v } });
-const save = () => fireEvent.click(screen.getByRole('button', { name: /save/i }));
-
-describe('daily health form', () => {
-  test('each field is blank when the day has no figure, never 0', async () => {
-    await open();
-    expect(sleep().value).toBe('');
-    expect(steps().value).toBe('');
-    expect(burn().value).toBe('');
-  });
-
-  test('a day that has figures shows them, and the day shown decides which', async () => {
-    await putHealthDay({ date: DAY, sleepScore: 82, steps: 9000, energyBurnedKcal: 2600 });
-    await open();
-    expect(sleep().value).toBe('82');
-    expect(steps().value).toBe('9000');
-    expect(burn().value).toBe('2600');
-    cleanup();
-    render(<DayHealthForm dayKey="2026-11-15" profile={ownerProfile} now={NOW} />);
-    await screen.findByLabelText(/sleep score/i);
-    expect(sleep().value).toBe('');
-  });
-
-  test('saving stores only the figures that were typed', async () => {
-    await open();
-    type(steps(), '8123');
-    save();
-    await waitFor(async () => expect(await getHealthDay(DAY)).toEqual({ date: DAY, steps: 8123, typed: ['steps'] }));
-    const row = (await getHealthDay(DAY))!;
-    expect('sleepScore' in row).toBe(false);
-    expect('energyBurnedKcal' in row).toBe(false);
-  });
-
-  test('clearing a figure removes it rather than storing a zero', async () => {
-    await putHealthDay({ date: DAY, sleepScore: 70, steps: 5000 });
-    await open();
-    type(steps(), '');
-    save();
-    await waitFor(async () => expect(await getHealthDay(DAY)).toEqual({ date: DAY, sleepScore: 70 }));
-  });
-
-  test('clearing every figure removes the day', async () => {
-    await putHealthDay({ date: DAY, steps: 5000 });
-    await open();
-    type(steps(), '');
-    save();
-    await waitFor(async () => expect(await getHealthDay(DAY)).toBeUndefined());
-  });
-
-  test('a half-typed number is refused and nothing is saved', async () => {
-    await putHealthDay({ date: DAY, steps: 5000 });
-    await open();
-    // jsdom sanitises "1e" to '' like a browser; a browser also reports badInput, so stub that report.
-    Object.defineProperty(steps(), 'validity', { configurable: true, get: () => ({ badInput: true }) });
-    type(steps(), '1e');
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/not a number yet/i);
-    expect((await getHealthDay(DAY))?.steps).toBe(5000);
-  });
-
-  test('the badInput read is taken at save time, so a later empty field saves', async () => {
-    await putHealthDay({ date: DAY, steps: 5000 });
-    await open();
-    let bad = true;
-    Object.defineProperty(steps(), 'validity', { configurable: true, get: () => ({ badInput: bad }) });
-    type(steps(), '');
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/not a number yet/i);
-    bad = false; // the field is visibly empty again; React fires no change event
-    save();
-    await waitFor(async () => expect(await getHealthDay(DAY)).toBeUndefined());
-  });
-
-  // Review Focus 2.
-  test('a burn figure below the resting rate is flagged, and can still be confirmed', async () => {
-    await open();
-    type(burn(), '600');
-    save();
-    const note = await screen.findByTestId('burn-below-resting');
-    expect(note).toHaveTextContent(/active/i);
-    expect(note).toHaveTextContent(/whole day/i);
-    expect(note).toHaveTextContent(rmr.toLocaleString('en-US'));
-    expect(await getHealthDay(DAY)).toBeUndefined(); // nothing saved until confirmed
-    fireEvent.click(screen.getByRole('button', { name: /keep 600 kcal/i }));
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(600));
-  });
-
-  test('a burn figure at or above the resting rate is saved without a flag', async () => {
-    await open();
-    type(burn(), String(rmr + 800));
-    save();
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(rmr + 800));
-    expect(screen.queryByTestId('burn-below-resting')).toBeNull();
-  });
-
-  test('with no profile there is no resting rate, so a low figure is not flagged', async () => {
-    await open(null);
-    type(burn(), '600');
-    save();
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(600));
-    expect(screen.queryByTestId('burn-below-resting')).toBeNull();
-  });
-
-  test('an implausibly high burn figure is flagged, and can still be confirmed', async () => {
-    await open();
-    type(burn(), '11000');
-    save();
-    const note = await screen.findByTestId('burn-implausibly-high');
-    expect(note).toHaveTextContent(/11,000/);
-    expect(await getHealthDay(DAY)).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: /keep 11,000 kcal/i }));
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(11000));
-  });
-
-  test('changing the figure after a flag withdraws the flag', async () => {
-    await open();
-    type(burn(), '600');
-    save();
-    await screen.findByTestId('burn-below-resting');
-    type(burn(), String(rmr + 500));
-    expect(screen.queryByTestId('burn-below-resting')).toBeNull();
-  });
-
-  // Review Focus 3.
-  test('a sleep score of 101 is refused at the form with a message', async () => {
-    await open();
-    type(sleep(), '101');
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/sleep score.*0 and 100/i);
-    expect(await getHealthDay(DAY)).toBeUndefined();
-  });
-
-  test('the steps field says it is not added to any calculation', async () => {
-    await open();
-    const note = screen.getByTestId('steps-note');
-    expect(note).toHaveTextContent(/not added to any calculation/i);
-    expect(steps().getAttribute('aria-describedby')).toContain(note.id);
-  });
-
-  test('the energy field says whole day, not active, and which figure to copy', async () => {
-    await open();
-    expect(burn().labels?.[0]?.textContent).toMatch(/whole day/i);
-    expect(burn().labels?.[0]?.textContent).toMatch(/not active/i);
-    const note = screen.getByTestId('burn-note');
-    expect(note).toHaveTextContent(/total/i);
-    expect(burn().getAttribute('aria-describedby')).toContain(note.id);
-  });
-
-  test('the section says once where its figures come from', async () => {
-    await open();
-    expect(screen.getAllByText(/these are your own readings, typed in here or brought in from samsung health/i)).toHaveLength(1);
-  });
-});
-
-describe('on the Diary', () => {
-  test('moving back a day shows that day\'s figures', async () => {
-    const keys = last7DayKeys(new Date());
-    const today = keys[6]!;
-    const yesterday = keys[5]!;
-    const [y, m, d] = yesterday.split("-").map(Number);
-    const yesterdayLabel = new Date(y!, m! - 1, d!).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" });
-    await putHealthDay({ date: today, steps: 111 });
-    await putHealthDay({ date: yesterday, steps: 222 });
+describe('the first page', () => {
+  test('shows today’s workout with its time, total weight and record, and never one from another day', async () => {
+    await saveWorkouts([push('old', back(4), 80), push('new', back(0), 85), push('yesterday', back(1), 70)]);
     render(<Diary />);
-    await waitFor(() => expect(steps().value).toBe('111'));
-    const nav = screen.getByRole('navigation', { name: 'Days' });
-    fireEvent.click(within(nav).getByRole('button', { name: new RegExp(`^${yesterdayLabel}`) }));
-    await waitFor(() => expect(steps().value).toBe('222'));
+    const row = await screen.findByTestId('workout');
+    expect(row).toHaveTextContent('18:00, 60 min, 2 sets, 850 kg lifted');
+    expect(within(row).getByTestId('records')).toHaveTextContent('New record: Bench Press 85 kg × 5, was 80');
+    goTo(back(2));
+    await waitFor(() => expect(screen.queryByTestId('workout')).toBeNull());
+    goTo(back(1));
+    expect(await screen.findByTestId('workout')).toHaveTextContent('700 kg lifted');
+    expect(screen.queryByTestId('records')).toBeNull();
+  });
+
+  test('another day takes nothing from today, and the way back stands where the title was', async () => {
+    await mergeHealthDays([{ date: back(0), steps: 1111 }, { date: back(1), steps: 2222, sleepMinutes: 450, bedAt: 690, wakeAt: 440, deepMinutes: 90, lightMinutes: 240, remMinutes: 120, awakeMinutes: 20 }]);
+    render(<Diary />);
+    await screen.findByText('1,111');
+    expect(screen.queryByTestId('sleep')).toBeNull();
+    const line = screen.getByLabelText('Go to a day').parentElement!.parentElement!;
+    expect(within(line).getByRole('heading', { name: 'Diary' })).not.toHaveClass('sr-only');
+    goTo(back(1));
+    await screen.findByText('2,222');
+    expect(screen.queryByText('1,111')).toBeNull();
+    // The way back is on the line of the date, first, where the title stood.
+    expect(line).toContainElement(screen.getByLabelText('Go to a day'));
+    expect(within(line).getAllByRole('button')[0]).toHaveTextContent('Today');
+    expect(within(line).getByRole('heading', { name: 'Diary' })).toHaveClass('sr-only');
+    const sleep = screen.getByTestId('sleep');
+    expect(sleep).toHaveTextContent('23:30 to 07:20');
+    for (const s of ['Deep1 h 30 m', 'Light4 h', 'REM2 h', 'Awake20 m']) expect(sleep).toHaveTextContent(s);
+    await press('Today');
+    await screen.findByText('1,111');
+  });
+
+  test('nothing asks to type sleep, steps, energy or hunger', async () => {
+    render(<Diary />);
+    await screen.findByLabelText('Go to a day');
+    await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+    expect(screen.queryByText(/hunger/i)).toBeNull();
+    expect(screen.queryByLabelText(/sleep score|^steps|energy burned/i, { selector: 'input' })).toBeNull();
   });
 });
 
-describe('what the burn field and its flags say', () => {
-  test('the burn note names the profile\'s own resting rate and no fixed figure', async () => {
-    await open();
-    const text = screen.getByTestId('burn-note').textContent ?? '';
-    expect(text).toContain(`about ${rmr.toLocaleString('en-US')} kcal too low`);
-    expect(text).toMatch(/about 1,\d{3} kcal too low/); // a thousands separator, like every other figure in the app
-    expect(text).not.toContain('1,800');
-  });
+test('a Hevy workout belongs to the day it began here, not the day it was written down or the day in another zone', () => {
+  const api = (start: string) => workoutFromApi({ id: '1', title: 'x', start_time: start, end_time: start, created_at: '2026-12-24T10:00:00Z', updated_at: '2026-12-24T10:00:00Z', exercises: [] })!;
+  for (const t of ['2026-12-20T23:30:00Z', '2026-12-20T23:30:00+00:00', '2026-12-20T23:30:00', '2026-12-21T00:30:00+01:00']) {
+    expect(new Date(api(t).startAt).toISOString()).toBe('2026-12-20T23:30:00.000Z');
+    expect(localDayKey(new Date(api(t).startAt))).toBe(localDayKey(new Date('2026-12-20T23:30:00Z')));
+  }
+});
 
-  test('with no profile the burn note gives no number', async () => {
-    await open(null);
-    const text = screen.getByTestId('burn-note').textContent ?? '';
-    expect(text).toMatch(/roughly a resting metabolism/);
-    expect(text).not.toMatch(/\d/);
-  });
+test('the question about muscle comes with regular training, says what changes, and is asked once', async () => {
+  const profile = { ...ownerProfile };
+  delete (profile as { build?: unknown }).build;
+  await putProfile(profile);
+  await saveWorkouts(Array.from({ length: 9 }, (_, i) => push(`w${i}`, back(i * 3), 60)));
+  const { unmount } = render(<Diary />);
+  expect(await screen.findByTestId('build-prompt')).toHaveTextContent(/9 workouts in the last four weeks/);
+  await press('Yes, adjust my targets');
+  await waitFor(async () => expect((await getProfile())!.build).toBe('muscular'));
+  expect(screen.queryByTestId('build-prompt')).toBeNull();
+  unmount();
+  render(<Diary />);
+  await screen.findByTestId('workout');
+  expect(screen.queryByTestId('build-prompt')).toBeNull();
+});
 
-  test('exactly 10000 kcal is not flagged', async () => {
-    await open();
-    type(burn(), '10000');
-    save();
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(10000));
-    expect(screen.queryByTestId('burn-implausibly-high')).toBeNull();
-  });
+test('each period is held against the one before it, and too little to compare is said', async () => {
+  await mergeHealthDays(keys.slice(0, -1).map((date, i) => ({ date, steps: i >= keys.length - 8 ? 9000 : 6000, ...(i >= keys.length - 8 ? { sleepMinutes: 450 } : {}) })));
+  render(<Overview />);
+  const steps = await screen.findByTestId('versus-steps');
+  expect(steps).toHaveTextContent('9,000 steps');
+  expect(steps).toHaveTextContent('3,000 steps more than the 7 days before');
+  expect(screen.getByTestId('versus-sleepMinutes')).toHaveTextContent('too little known of the 7 days before');
+  await press('30 days');
+  await waitFor(() => expect(screen.getByTestId('versus-steps')).toHaveTextContent('700 steps more than the 30 days before'));
+});
 
-  test('10001 kcal is flagged and not yet saved', async () => {
-    await open();
-    type(burn(), '10001');
-    save();
-    await screen.findByTestId('burn-implausibly-high');
-    expect(await getHealthDay(DAY)).toBeUndefined();
+describe('the health profile', () => {
+  test('with nothing known it says what is missing and shows no invented figure', async () => {
+    render(<HealthProfile />);
+    expect(await screen.findByTestId('profile-score')).toHaveTextContent('No finished day with food in it');
+    expect(screen.getByTestId('profile-missing')).toHaveTextContent('Heart rate, from your watch through Samsung Health');
+    expect(screen.queryByTestId('profile-heart')).toBeNull();
+    expect(screen.queryByTestId('profile-sleep')).toBeNull();
   });
-
-  test('the flag says the 10,000 kcal mark is the app\'s own figure, not a published one', async () => {
-    await open();
-    type(burn(), '11000');
-    save();
-    const note = await screen.findByTestId('burn-implausibly-high');
-    expect(note).toHaveTextContent(/10,000 kcal for one day, which is far above a usual day \(that mark is this app.s own working figure, not a published one\)/);
+  test('body, heart, sleep and movement from what was read in, and the waist can be added', async () => {
+    await putProfile({ ...ownerProfile, build: 'muscular', heightCm: 180, weightLog: [{ date: back(0), kg: 90 }] });
+    await mergeHealthDays(keys.slice(0, -1).map((date, i) => ({ date, steps: 8000, sleepMinutes: 400, bedAt: 690, wakeAt: 420, restingHr: i < 41 ? 60 : 55, systolic: 118, diastolic: 68 })));
+    await putActivities([{ id: 'a', type: 79, startAt: at(back(1), '18:00:00'), endAt: at(back(1), '19:00:00') }]);
+    render(<HealthProfile />);
+    const body = await screen.findByTestId('profile-body');
+    expect(body).toHaveTextContent('BMI27.8');
+    expect(body).toHaveTextContent('BMI counts muscle as if it were fat');
+    expect(screen.getByTestId('profile-heart')).toHaveTextContent('Resting heart rate55 a minute5 lower than the four weeks before');
+    expect(screen.getByTestId('profile-heart')).toHaveTextContent('118 / 68Not elevated');
+    expect(screen.getByTestId('profile-sleep')).toHaveTextContent('Usual night23:30 to 07:00');
+    expect(screen.getByTestId('profile-movement')).toHaveTextContent('Steps a day8,000');
+    fireEvent.change(screen.getByLabelText(/^Waist/), { target: { value: '900' } });
+    await press('Save waist');
+    expect(await screen.findByRole('alert')).toHaveTextContent('between 40 and 250');
+    fireEvent.change(screen.getByLabelText(/^Waist/), { target: { value: '86,4' } });
+    await press('Save waist');
+    await waitFor(() => expect(screen.getByTestId('profile-body')).toHaveTextContent('Waist against height0.4886.4 cm: healthy'));
+    expect((await getProfile())!.waistCm).toBe(86.4);
   });
 });
 
-// Finding 6: the form invited the person to keep a figure the domain would then drop from every average.
-describe('a figure the app would never use is refused, not offered to keep', () => {
-  test(`above ${REPORTED_BURN_CEILING_KCAL} kcal the form refuses and offers no way to keep it`, async () => {
-    await open();
-    type(burn(), String(REPORTED_BURN_CEILING_KCAL + 1));
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/20,000 kcal or less.*left out of your energy average/);
-    expect(await getHealthDay(DAY)).toBeUndefined();
-    expect(screen.queryByRole('button', { name: /^keep /i })).toBeNull();
-    expect(screen.queryByTestId('burn-implausibly-high')).toBeNull();
-  });
-
-  test('a figure exactly at the ceiling is only flagged, and keeping it still works', async () => {
-    await open();
-    type(burn(), String(REPORTED_BURN_CEILING_KCAL));
-    save();
-    await screen.findByTestId('burn-implausibly-high');
-    fireEvent.click(screen.getByRole('button', { name: /^keep /i }));
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(REPORTED_BURN_CEILING_KCAL));
-  });
-
-  test('a flagged figure the person keeps reaches the mean the energy target is built from', async () => {
-    for (const d of ['2026-11-13', '2026-11-14', '2026-11-15']) await putHealthDay({ date: d, energyBurnedKcal: 2600 });
-    await open();
-    type(burn(), '11000'); // over the flag, under the ceiling: flagged, never refused
-    save();
-    await screen.findByTestId('burn-implausibly-high');
-    fireEvent.click(screen.getByRole('button', { name: /keep 11,000 kcal/i }));
-    await waitFor(async () => expect((await getHealthDay(DAY))?.energyBurnedKcal).toBe(11000));
-    const window = await healthDaysBetween('2026-11-10', DAY);
-    expect(reportedExpenditure(window, NOW)).toBe(Math.round((2600 * 3 + 11000) / 4)); // 4700: the kept figure is in it
-  });
-
-  test('the flag is announced and takes the focus the vanished submit button had', async () => {
-    await open();
-    type(burn(), '11000');
-    save();
-    const note = await screen.findByTestId('burn-implausibly-high');
-    expect(note).toHaveAttribute('role', 'alert');
-    expect(document.activeElement).toBe(note);
-  });
-
-  test('the below-resting flag is announced and focused the same way', async () => {
-    await open();
-    type(burn(), '600');
-    save();
-    const note = await screen.findByTestId('burn-below-resting');
-    expect(note).toHaveAttribute('role', 'alert');
-    expect(document.activeElement).toBe(note);
-  });
+test('the fold with every vitamin and mineral stays the way it was left', async () => {
+  render(<Diary />);
+  const fold = await screen.findByTestId('all-nutrients');
+  fireEvent.click(within(fold).getByText(/^All macros, vitamins and minerals/));
+  await waitFor(() => expect(fold).toHaveTextContent('Zinc'));
+  for (const x of ['Carbohydrate', 'Fat', 'Fibre', 'Sodium', 'Vitamin A', 'Vitamin B1', 'Vitamin B2', 'Vitamin B3', 'Vitamin B6', 'Vitamin B12', 'Vitamin C', 'Vitamin D', 'Vitamin E', 'Vitamin K', 'Folate', 'Calcium', 'Iron', 'Magnesium', 'Potassium', 'Phosphorus', 'Selenium', 'Copper', 'Omega-3']) expect(fold).toHaveTextContent(new RegExp(x, 'i'));
+  expect(localStorage.getItem(lsKey('allNutrients.open'))).toBe('1');
 });

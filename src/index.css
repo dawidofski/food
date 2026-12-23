@@ -17,6 +17,16 @@
     --lunch: #1b6e3c;
     --dinner: #e0508c;
     --snack: #3b78c9;
+    --deep: #1e4f8f;
+    --light: #6aa6de;
+    --rem: #8a5cc2;
+    --awake: #d9822b;
+  }
+  .dark {
+    --deep: #3a6cc4;
+    --light: #52a6da;
+    --rem: #b259c0;
+    --awake: #c97a28;
   }
   /* The chosen day is dark in the light theme and light in the dark one, so its dots take the other theme's colours. */
   .dark,

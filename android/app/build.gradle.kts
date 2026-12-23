@@ -34,7 +34,11 @@ android {
         resValue("string", "app_name", if (test) "Food Diary test" else "Food Diary")
     }
     buildTypes {
-        debug { called(test = true) }
+        debug {
+            called(test = true)
+            // The emulator test plays the download page itself, on the machine the emulator runs on.
+            buildConfigField("String", "UPDATES_URL", "\"http://10.0.2.2:8099/releases/tag/android\"")
+        }
         release {
             called(test = keys == null)
             isMinifyEnabled = true

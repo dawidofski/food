@@ -1,3 +1,4 @@
+import { newBests } from '@/domain/progress';
 import type { PartId } from '@/domain/score';
 import type { HealthDay, Workout } from '@/types/health';
 
@@ -120,21 +121,7 @@ function longest(days: readonly { key: string }[], ok: (i: number) => boolean): 
 }
 
 /** Times an exercise was done heavier than in every workout before it, once it had been done three times. */
-function records(workouts: readonly Workout[]): number {
-  const best = new Map<string, { kg: number; times: number }>();
-  let n = 0;
-  for (const w of [...workouts].sort((a, b) => (a.startAt < b.startAt ? -1 : 1))) {
-    for (const x of w.exercises) {
-      if (/\b(assisted|asistid[oa]s?|con asistencia)\b/i.test(x.title)) continue;
-      const kg = Math.max(0, ...x.sets.filter((s) => s.type !== 'warmup' && (s.reps ?? 0) > 0).map((s) => s.weightKg ?? 0));
-      if (kg <= 0) continue;
-      const b = best.get(x.title) ?? { kg: 0, times: 0 };
-      if (b.times >= 3 && kg > b.kg) n++;
-      best.set(x.title, { kg: Math.max(b.kg, kg), times: b.times + 1 });
-    }
-  }
-  return n;
-}
+const records = (workouts: readonly Workout[]): number => [...newBests(workouts, 3).values()].reduce((n, b) => n + b.length, 0);
 
 export function badges(i: BadgeInput): Badge[] {
   const days = [...i.days].sort((a, b) => (a.key < b.key ? -1 : 1));
@@ -149,7 +136,7 @@ export function badges(i: BadgeInput): Badge[] {
     { id: 'week', name: 'A week on paper', how: 'Log 7 whole days in a row', at: [longest(days, (n) => whole(days[n]!)), 7] },
     { id: 'month', name: 'Thirty days', how: 'Log 30 whole days', at: [count(whole), 30] },
     { id: 'hundred', name: 'A hundred days', how: 'Log 100 whole days', at: [count(whole), 100] },
-    { id: 'score90', name: 'Ninety', how: 'Score 90 on a day', at: [Math.max(0, ...days.filter((d) => d.full).map((d) => d.score ?? 0)), 90] },
+    { id: 'score90', name: 'Ninety', how: 'Reach a food score of 90 on a day', at: [Math.max(0, ...days.filter((d) => d.full).map((d) => d.score ?? 0)), 90] },
     { id: 'protein5', name: 'Protein five', how: 'Reach your protein 5 days in a row', at: [longest(days, met('proteinG')), 5] },
     { id: 'fibre', name: 'Fibre day', how: 'Reach your fibre target on a day', at: [count((d) => d.full && d.met.includes('fibreG')), 1] },
     { id: 'produce3', name: 'Market basket', how: 'Eat about 400 g of fruit and vegetables 3 days in a row', at: [longest(days, met('produce')), 3] },

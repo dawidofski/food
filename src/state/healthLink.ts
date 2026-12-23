@@ -70,7 +70,7 @@ function isRealDay(d: string): boolean {
 const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 /** The least a figure can be and still be a reading. Anything else is left out, never corrected. */
-const LEAST: Partial<Record<HealthFigure, number>> = { sleepMinutes: 1, steps: 1, energyBurnedKcal: 1, restingHr: 20, avgHr: 20, maxHr: 20, spo2Pct: 50, systolic: 50, diastolic: 20, vo2max: 5, bodyFatPct: 2, hrvMs: 1 };
+const LEAST: Partial<Record<HealthFigure, number>> = { sleepMinutes: 1, steps: 1, energyBurnedKcal: 1, restingHr: 20, avgHr: 20, maxHr: 20, sleepHr: 20, spo2Pct: 50, systolic: 50, diastolic: 20, vo2max: 5, bodyFatPct: 2, hrvMs: 1 };
 const MOST: Partial<Record<HealthFigure, number>> = { steps: 200_000, energyBurnedKcal: REPORTED_BURN_CEILING_KCAL };
 const ONE_DECIMAL: HealthFigure[] = ['vo2max', 'bodyFatPct', 'spo2Pct'];
 
@@ -102,6 +102,8 @@ function activityFrom(v: unknown, now: number): Activity[] {
     ...(inRange(o.distanceM, 1, 500_000) ? { distanceM: Math.round(o.distanceM) } : {}),
     ...(inRange(o.steps, 1, 200_000) ? { steps: Math.round(o.steps) } : {}),
     ...(inRange(o.avgHr, 20, 250) ? { avgHr: Math.round(o.avgHr) } : {}),
+    ...(inRange(o.maxHr, 20, 250) ? { maxHr: Math.round(o.maxHr) } : {}),
+    ...(inRange(o.hardMinutes, 0, (end - start) / 60_000 + 1) ? { hardMinutes: Math.round(o.hardMinutes) } : {}),
   }];
 }
 
@@ -152,7 +154,7 @@ export function takeHealthLink(today: string): HealthLink | null {
 const GROWING: HealthFigure[] = ['steps', 'energyBurnedKcal', 'activeKcal', 'distanceM', 'floors'];
 
 /**
- * Stores what arrived. The figures that grow through a day only ever go up, and one the person typed is never replaced. A
+ * Stores what arrived. The figures that grow through a day only ever go up. A
  * day's burn below the resting rate is not a whole day's (some phones share only what exercise burned), so it is left
  * out: it would pull the energy target down. Says when weights had nowhere to go: they are kept in the profile.
  */

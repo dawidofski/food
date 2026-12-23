@@ -30,6 +30,7 @@ private class Trouble(val kind: String, message: String) : Exception(message)
  */
 class Bridge(private val app: MainActivity, private val web: WebView) {
     private val speech = Speech(app) { say("speech", it) }
+    private val updates = Updates(app) { say("update", it) }
 
     @JavascriptInterface
     fun post(message: String) {
@@ -44,7 +45,7 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
             } catch (e: Exception) {
                 val what = m.optString("what")
                 Log.w(TAG, "$what did not work", e)
-                reply.put("error", JSONObject().put("name", (e as? Trouble)?.kind ?: "OperationError").put("message", (e as? Trouble)?.message ?: "the phone did not allow it"))
+                reply.put("error", JSONObject().put("name", (e as? Trouble)?.kind ?: "OperationError").put("message", (e as? Trouble)?.message ?: (e as? NoUpdate)?.message ?: "the phone did not allow it"))
             }
             web.evaluateJavascript("window.fdNative&&fdNative($reply)", null)
         }
@@ -96,7 +97,7 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
     fun close() = speech.abort()
 
     private suspend fun answer(what: String, data: JSONObject): Any? = when (what) {
-        "health.read" -> readFromHealth()
+        "health.read" -> readFromHealth(data.optLong("hardFrom"))
         "health.allow" -> allowHealth()
         "health.settings" -> openHealthSettings()
         "file.pick" -> pickFile(data.getString("name"))
@@ -111,6 +112,8 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
         }
         "photos.forget" -> withContext(Dispatchers.IO) { app.photos().deleteRecursively() }.let { }
         "widget.set" -> withContext(Dispatchers.Default) { Widgets.keep(app, data) }
+        "update.check" -> updates.newest()
+        "update.install" -> updates.install()
         "widget.pin" -> Widgets.pin(app, data.getString("kind"))
         else -> throw Trouble("NotSupportedError", "this version of the app cannot do that")
     }.let { if (it == Unit) null else it }
@@ -124,12 +127,12 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
         else -> "missing"
     }
 
-    private suspend fun readFromHealth(): JSONObject {
+    private suspend fun readFromHealth(hardFrom: Long): JSONObject {
         healthMissing()?.let { return JSONObject().put("state", it) }
         val client = HealthConnectClient.getOrCreate(app)
         val granted = client.permissionController.getGrantedPermissions()
         if (granted.none { it in PERMISSIONS }) return JSONObject().put("state", "refused")
-        val readings = withContext(Dispatchers.IO) { readHealth(client, granted) }
+        val readings = withContext(Dispatchers.IO) { readHealth(client, granted, hardFrom) }
         // How much, never the figures themselves.
         Log.i(TAG, "read ${readings.getJSONArray("days").length()} days, ${readings.getJSONArray("weights").length()} weights and ${readings.getJSONArray("activities").length()} activities")
         return JSONObject().put("state", "read").put("readings", readings)

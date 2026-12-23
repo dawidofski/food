@@ -10,7 +10,9 @@ export function readExperiments(raw: string | null): Experiment[] {
   try {
     const kept = JSON.parse(raw ?? '[]') as unknown;
     if (!Array.isArray(kept)) return [];
-    return kept.flatMap((e: Partial<Experiment> | null): Experiment[] => {
+    return kept.flatMap((was: Partial<Experiment> | null): Experiment[] => {
+      // Energy used to be typed in and is worked out now.
+      const e = was?.watch === 'energyLevel' ? { ...was, watch: 'energyScore' } : was;
       const rule = RULES.find((r) => r.id === e?.rule);
       if (!e || !rule || typeof e.id !== 'string' || !isDay(e.start) || !watchable(rule).some((t) => t.id === e.watch)) return [];
       return [{ id: e.id, rule: rule.id, watch: e.watch!, start: e.start, ...(isDay(e.stoppedOn) ? { stoppedOn: e.stoppedOn } : {}) }];

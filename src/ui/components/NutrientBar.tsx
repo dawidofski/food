@@ -23,13 +23,14 @@ const FIGURE_WORD: Record<TargetDirection, string> = { floor: 'target', ceiling:
  * ratio). Anything else is a floor ("at least"), and a nutrient nobody knew has no figure at all, never a zero.
  */
 export default function NutrientBar({
-  nutrient, value, coverage, energyCoveredShare, target, secondMark,
+  nutrient, value, coverage, energyCoveredShare, target = NaN, secondMark,
 }: {
   nutrient: NutrientKey;
   value: number | undefined;
   coverage: 'known' | 'partial' | 'unknown' | undefined;
   energyCoveredShare: number;
-  target: number;
+  /** Absent for something nobody has set a figure for: then there is only the amount, and no bar. */
+  target?: number;
   /** A second mark on the same bar (a lower figure that is not a nutrient of its own). It inherits the bar's direction. */
   secondMark?: { value: number; label: string };
 }) {
@@ -71,7 +72,7 @@ export default function NutrientBar({
         <span className="text-base capitalize">{name}</span>
         {okTarget && <span className="text-xs text-slate-600 dark:text-slate-400">{`${word} ${fmtAmount(target)} ${unit}`}</span>}
       </div>
-      {shown !== undefined && (
+      {shown !== undefined && okTarget && (
         <div
           role="progressbar"
           aria-label={`${name} against its ${word}`}

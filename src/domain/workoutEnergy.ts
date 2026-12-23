@@ -32,7 +32,7 @@ const together = (x: Timed, y: Timed): boolean => {
 
 /** Two apps often write the same walk or workout to Health Connect. The copy that knows most is kept, once. */
 function distinct(activities: readonly Activity[]): Activity[] {
-  const knows = (a: Activity): number => Number(a.kcal !== undefined) * 4 + Number(a.distanceM !== undefined) * 2 + Number(a.avgHr !== undefined);
+  const knows = (a: Activity): number => Number(a.kcal !== undefined) * 4 + Number(a.distanceM !== undefined) * 2 + Number(a.avgHr !== undefined || a.maxHr !== undefined);
   const long = (a: Activity): number => span(a)[1] - span(a)[0];
   const alike = (a: Activity, b: Activity): boolean => (a.type === b.type || (GYM.includes(a.type) && GYM.includes(b.type))) && together(a, b);
   const kept: Activity[] = [];
@@ -41,14 +41,25 @@ function distinct(activities: readonly Activity[]): Activity[] {
 }
 
 export type WorkoutEnergy = { kcal: number; from: 'recorded' | 'estimate' };
+/** What the watch measured while a workout lasted. */
+export type WorkoutHeart = Pick<Activity, 'avgHr' | 'maxHr' | 'hardMinutes'>;
 
 /**
  * `energy` by workout id, absent where nothing can be said; `others` are the recorded activities that are none of the
- * workouts. A recording that spans two workouts is shared between them by time, so it is never counted twice.
+ * workouts. A recording that spans two workouts is shared between them by time, so it is never counted twice. `heart` is
+ * only there for a workout with a recording of its own, because a heart rate cannot be shared out.
  */
-export function sessionsOf(workouts: readonly Workout[], activities: readonly Activity[], weightKg: number | undefined): { energy: Map<string, WorkoutEnergy>; others: Activity[] } {
+export function sessionsOf(workouts: readonly Workout[], activities: readonly Activity[], weightKg: number | undefined): { energy: Map<string, WorkoutEnergy>; heart: Map<string, WorkoutHeart>; others: Activity[] } {
   const isOne = (w: Workout, a: Activity): boolean => GYM.includes(a.type) && together(w, a);
-  const recorded = distinct(activities.filter((a) => workouts.some((w) => isOne(w, a)))).filter((a) => a.kcal !== undefined);
+  const same = distinct(activities.filter((a) => workouts.some((w) => isOne(w, a))));
+  const recorded = same.filter((a) => a.kcal !== undefined);
+  const heart = new Map<string, WorkoutHeart>();
+  for (const w of workouts) {
+    const [own, ...more] = same.filter((a) => isOne(w, a));
+    if (!own || more.length > 0 || workouts.some((x) => x !== w && isOne(x, own))) continue;
+    const { avgHr, maxHr, hardMinutes } = own;
+    if (avgHr !== undefined || maxHr !== undefined) heart.set(w.id, { ...(avgHr !== undefined ? { avgHr } : {}), ...(maxHr !== undefined ? { maxHr } : {}), ...(hardMinutes !== undefined ? { hardMinutes } : {}) });
+  }
   const energy = new Map<string, WorkoutEnergy>();
   for (const w of workouts) {
     const mine = recorded.filter((a) => isOne(w, a));
@@ -60,7 +71,7 @@ export function sessionsOf(workouts: readonly Workout[], activities: readonly Ac
     const minutes = minutesOf(w);
     if (minutes !== undefined && minutes <= LONGEST_MIN && weightKg !== undefined) energy.set(w.id, { kcal: Math.round((STRENGTH_MET * weightKg * minutes) / 60), from: 'estimate' });
   }
-  return { energy, others: distinct(activities.filter((a) => !workouts.some((w) => isOne(w, a)))) };
+  return { energy, heart, others: distinct(activities.filter((a) => !workouts.some((w) => isOne(w, a)))) };
 }
 
 export function minutesOf(x: Timed): number | undefined {

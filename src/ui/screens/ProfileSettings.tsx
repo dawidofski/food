@@ -20,10 +20,12 @@ import { BodyDataForm, fieldClass, parseNumber, weightProblem } from './FirstRun
  * are general until it is filled in.
  */
 
-type OverrideKey = 'energyKcal' | 'proteinG' | 'fibreG' | 'sodiumMg' | 'satFatG' | 'addedSugarsG';
+type OverrideKey = 'energyKcal' | 'proteinG' | 'carbG' | 'fatG' | 'fibreG' | 'sodiumMg' | 'satFatG' | 'addedSugarsG';
 const OVERRIDES: { key: OverrideKey; label: string; unit: string }[] = [
   { key: 'energyKcal', label: 'Energy', unit: 'kcal' },
   { key: 'proteinG', label: 'Protein', unit: 'g' },
+  { key: 'carbG', label: 'Carbohydrate', unit: 'g' },
+  { key: 'fatG', label: 'Fat', unit: 'g' },
   { key: 'fibreG', label: 'Fibre', unit: 'g' },
   { key: 'sodiumMg', label: 'Sodium', unit: 'mg' },
   { key: 'satFatG', label: 'Saturated fat', unit: 'g' },
@@ -260,6 +262,8 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
         ? 'Protein: 0.83 g per kg of body weight, the population reference intake for adults from EFSA (EFSA Journal 2012;10(2):2557). It is used for people who do not exercise.'
         : kind === 'lose'
           ? 'Protein: 2.0 g per kg of body weight, the top of the 1.4 to 2.0 g per kg range in the ISSN position stand (Jager et al., 2017). The app takes the top of the range for a weight-loss goal.'
+          : profile.build === 'muscular'
+          ? 'Protein: 2.0 g per kg of body weight, the top of the 1.4 to 2.0 g per kg range in the ISSN position stand (Jager et al., 2017). The app takes the top of the range because you said you are muscular.'
           : 'Protein: 1.7 g per kg of body weight, within the 1.4 to 2.0 g per kg range in the ISSN position stand (Jager et al., 2017). The app chose the middle of that range.';
   // One sentence, shared with the Missing screen, that reads the resting basis and the expenditure basis together.
   const energy = energySourceSentence(basis, profile.activityLevel, reported?.days, t.isGeneric);
@@ -276,13 +280,13 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
           ? ['Your goal cannot move your energy target until a weight is logged.']
           : []),
       ]
-    : [protein, energy];
-  if (t.isGeneric) return <SourceList lines={lines} />;
-  if (basis.energy === 'mifflin' && profile.bodyFatPct !== undefined) {
+    : [protein, energy, ...(profile.overrides?.fatG === undefined && profile.overrides?.carbG === undefined ? ['Fat: 30% of your energy, the app’s own choice inside EFSA’s range of 20 to 35%. Carbohydrate: what is left of your energy after protein and fat.'] : [])];
+  if (t.isGeneric) return <SourceList lines={lines} open />;
+  if ((basis.energy === 'mifflin' || basis.energy === 'ten-haaf') && profile.bodyFatPct !== undefined) {
     const given = Number.isFinite(profile.bodyFatPct)
       ? `The body-fat percentage stored in your profile (${profile.bodyFatPct} %) is outside ${BODY_FAT_MIN} to ${BODY_FAT_MAX} %`
       : 'The body-fat value stored in your profile is not a usable number';
-    lines.push(`${given}, so it was not used and resting energy comes from the Mifflin-St Jeor equation. Enter it again to correct it.`);
+    lines.push(`${given}, so it was not used and resting energy comes from ${basis.energy === 'mifflin' ? 'the Mifflin-St Jeor equation' : 'the equation for people who train a lot'}. Enter it again to correct it.`);
   }
 
   if (basis.energy === 'custom') {
@@ -295,7 +299,7 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
   } else if ((kind === 'lose' || kind === 'gain') && !hasRate) {
     const proteinMoved = kind === 'lose' && basis.protein === 'issn-range';
     lines.push(
-      `Choosing ${kind} without a rate ${proteinMoved ? 'raises your protein target to 2.0 g per kg. Your' : 'does not move energy: your'} energy target stays at maintenance, because the app will not invent a ${offsetWord(kind)} you did not ask for. Add a rate to set one.`,
+      `Choosing ${kind} without a rate ${proteinMoved ? 'puts your protein target at 2.0 g per kg. Your' : 'does not move energy: your'} energy target stays at maintenance, because the app will not invent a ${offsetWord(kind)} you did not ask for. Add a rate to set one.`,
     );
   } else if (hasRate && t.goalCapped) {
     const cap = t.goalCapped;
@@ -338,17 +342,18 @@ function TargetSources({ profile, reported }: { profile: Profile; reported: Repo
         : 'Saturated fat, added sugars, trans fat and fibre are worked out as shares of your energy target, so they move when your goal changes it (fibre never falls below 30 g). Sodium is a fixed amount and does not move.') + ownNote,
     );
   }
-  return <SourceList lines={lines} />;
+  // Folded away, except when it holds something the person must know: that they did not get the rate they asked for.
+  return <SourceList lines={lines} open={t.goalCapped !== undefined} />;
 }
 
-function SourceList({ lines }: { lines: string[] }) {
+function SourceList({ lines, open }: { lines: string[]; open: boolean }) {
   return (
-    <div className="space-y-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-3">
-      <h3 className="text-sm font-semibold">Where your targets come from</h3>
-      <ul className="space-y-1 text-sm">
+    <details open={open} className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Where your targets come from</summary>
+      <ul className="space-y-1 pb-3 text-sm">
         {lines.map((l) => <li key={l}>{l}</li>)}
       </ul>
-    </div>
+    </details>
   );
 }
 

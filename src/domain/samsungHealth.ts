@@ -57,14 +57,15 @@ function dayOf(v: string | undefined): string | undefined {
 }
 
 /** Times are UTC with the offset in a column of its own. Without a usable offset, this phone's zone is used. */
-function instantOf(v: string | undefined, offset: string | undefined): { ms: number; day: string } | undefined {
+function instantOf(v: string | undefined, offset: string | undefined): { ms: number; day: string; /** Minutes after midnight there. */ minute: number } | undefined {
   if (v === undefined || v.trim() === '') return undefined;
   const ms = /^\d{11,14}$/.test(v) ? Number(v) : Date.parse(`${v.trim().replace(' ', 'T')}Z`);
   if (!Number.isFinite(ms)) return undefined;
   const o = /^UTC([+-])(\d{2}):?(\d{2})$/.exec(offset?.trim() ?? '');
-  if (!o) return { ms, day: localDayKey(new Date(ms)) };
+  if (!o) return { ms, day: localDayKey(new Date(ms)), minute: new Date(ms).getHours() * 60 + new Date(ms).getMinutes() };
   const shift = (o[1] === '-' ? -1 : 1) * (Number(o[2]) * 60 + Number(o[3])) * 60_000;
-  return { ms, day: new Date(ms + shift).toISOString().slice(0, 10) };
+  const there = new Date(ms + shift);
+  return { ms, day: there.toISOString().slice(0, 10), minute: there.getUTCHours() * 60 + there.getUTCMinutes() };
 }
 
 /** Samsung writes a row per device, one combined row and sometimes stale repeats, so rows are never added together. */
@@ -82,9 +83,9 @@ function steps(rows: Row[]): Map<string, number> {
   return new Map([...single, ...combined]);
 }
 
-/** The longest sleep that ended on the day, so a nap never replaces the night: its length, and its score when it has one. */
-function sleep(rows: Row[]): { score: Map<string, number>; minutes: Map<string, number> } {
-  const best = new Map<string, { long: number; score?: number }>();
+/** The longest sleep that ended on the day, so a nap never replaces the night: its length, when it began and ended, and its score when it has one. */
+function sleep(rows: Row[]): Record<'score' | 'minutes' | 'bed' | 'wake', Map<string, number>> {
+  const best = new Map<string, { long: number; wake: number; score?: number }>();
   for (const r of rows) {
     const offset = r('com.samsung.health.sleep.time_offset');
     const start = instantOf(r('com.samsung.health.sleep.start_time'), offset);
@@ -94,11 +95,14 @@ function sleep(rows: Row[]): { score: Map<string, number>; minutes: Map<string, 
     if (long <= 0 || long > 1440) continue;
     const n = cellNumber(r('sleep_score'));
     const had = best.get(end.day);
-    if (!had || long > had.long) best.set(end.day, { long, ...(n !== undefined && n > 0 && n <= 100 ? { score: Math.round(n) } : {}) });
+    if (!had || long > had.long) best.set(end.day, { long, wake: end.minute, ...(n !== undefined && n > 0 && n <= 100 ? { score: Math.round(n) } : {}) });
   }
   return {
     score: new Map([...best].flatMap(([d, b]) => (b.score === undefined ? [] : [[d, b.score] as const]))),
     minutes: new Map([...best].map(([d, b]) => [d, b.long])),
+    wake: new Map([...best].map(([d, b]) => [d, b.wake])),
+    // Minutes after noon of the day before. One that began earlier than that is not a night.
+    bed: new Map([...best].map(([d, b]) => [d, b.wake + 720 - b.long] as const).filter(([, at]) => at >= 0)),
   };
 }
 
@@ -145,7 +149,7 @@ export function readSamsung(files: SamsungFile[], today: string): SamsungImport 
     for (const [date, v] of from) {
       if (date > today || (before !== undefined && date >= before)) continue;
       const row = days.get(date) ?? { date };
-      row[key] = key === 'sleepScore' || key === 'sleepMinutes' ? v : Math.max(row[key] ?? 0, v);
+      row[key] = key === 'sleepScore' || key === 'sleepMinutes' || key === 'bedAt' || key === 'wakeAt' ? v : Math.max(row[key] ?? 0, v);
       days.set(date, row);
       n++;
     }
@@ -167,6 +171,8 @@ export function readSamsung(files: SamsungFile[], today: string): SamsungImport 
     else if (kind === 'sleep') {
       const nights = sleep(parsed.rows);
       figure('sleepScore', nights.score);
+      figure('bedAt', nights.bed);
+      figure('wakeAt', nights.wake);
       n = figure('sleepMinutes', nights.minutes);
     }
     else for (const [date, kg] of weights(parsed.rows)) if (date <= today) { allWeights.set(date, kg); n++; }

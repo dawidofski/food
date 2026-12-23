@@ -24,6 +24,11 @@ const ACTIVITY: { value: ActivityLevel; label: string }[] = [
   { value: 'veryActive', label: 'Very active: hard exercise and a physical job' },
 ];
 
+const BUILDS: { value: NonNullable<Profile['build']>; label: string }[] = [
+  { value: 'average', label: 'Average' },
+  { value: 'muscular', label: 'Muscular, and I train a lot' },
+];
+
 export const parseNumber = (s: string): number => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
 
 /** Returns an error message, or null when the value is a plausible adult weight in kilograms. */
@@ -47,6 +52,7 @@ export function BodyDataForm({
   const [dob, setDob] = useState(initial?.dob ?? '');
   const [sex, setSex] = useState<string>(initial?.sex ?? '');
   const [activity, setActivity] = useState<string>(initial?.activityLevel ?? '');
+  const [build, setBuild] = useState<string>(initial?.build ?? '');
   const [weight, setWeight] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -67,10 +73,13 @@ export function BodyDataForm({
       const problem = weightProblem(w);
       if (problem) return setError(problem);
     }
+    const built = BUILDS.find((b) => b.value === build)?.value;
+    const { build: _was, ...kept } = initial ?? {};
     const next: Profile = initial
-      ? { ...initial, heightCm: h, dob, sex: sex as Sex, activityLevel: activity as ActivityLevel }
+      ? { ...(kept as Profile), ...(built ? { build: built } : {}), heightCm: h, dob, sex: sex as Sex, activityLevel: activity as ActivityLevel }
       : {
           ...(base ?? { flaggedAllergens: [], conditions: [] }),
+          ...(built ? { build: built } : {}),
           heightCm: h, dob, sex: sex as Sex, activityLevel: activity as ActivityLevel,
           weightLog: [...(base?.weightLog ?? []).filter((x) => x.date !== today), { date: today, kg: Math.round(w * 10) / 10 }],
         };
@@ -109,6 +118,14 @@ export function BodyDataForm({
           <option value="">Choose&hellip;</option>
           {ACTIVITY.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
         </select>
+      </div>
+      <div>
+        <label htmlFor="bd-build" className="block text-sm font-medium">Build (optional)</label>
+        <select id="bd-build" value={build} onChange={(e) => setBuild(e.target.value)} className={fieldClass}>
+          <option value="">Not said</option>
+          {BUILDS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">Muscle burns more than fat, so &ldquo;muscular&rdquo; works your energy out with an equation made from people who train a lot, and sets protein at the top of its range.</p>
       </div>
       {!initial && (
         <div>

@@ -48,6 +48,31 @@ export function workoutWeeks(workouts: Workout[], now: Date, weeks = 8): Workout
 /** Hevy records the help on these, so more weight means an easier set, and "heaviest" would say the opposite of the truth. */
 const ASSISTED = /\b(assisted|asistid[oa]s?|con asistencia)\b/i;
 
+/** The most weight moved in one working set of an exercise, with the most reps done at it. */
+export type Best = { title: string; kg: number; reps: number; /** The most before this workout. */ was: number };
+
+/**
+ * The exercises each workout lifted more in than every workout before it, by workout id. An exercise has to have been done
+ * in `after` earlier workouts first: the first time is a start, not a record.
+ */
+export function newBests(workouts: readonly Workout[], after = 1): Map<string, Best[]> {
+  const best = new Map<string, { kg: number; times: number }>();
+  const out = new Map<string, Best[]>();
+  for (const w of [...workouts].sort((a, b) => (a.startAt < b.startAt ? -1 : 1))) {
+    const mine = new Map<string, WorkoutSet>();
+    for (const x of w.exercises) {
+      if (ASSISTED.test(x.title)) continue;
+      for (const s of x.sets) if (s.type !== 'warmup' && (s.reps ?? 0) > 0 && (s.weightKg ?? 0) > 0) mine.set(x.title, heavier(mine.get(x.title), s));
+    }
+    for (const [title, s] of mine) {
+      const b = best.get(title) ?? { kg: 0, times: 0 };
+      if (b.times >= after && s.weightKg! > b.kg) out.set(w.id, [...(out.get(w.id) ?? []), { title, kg: s.weightKg!, reps: s.reps!, was: b.kg }]);
+      best.set(title, { kg: Math.max(b.kg, s.weightKg!), times: b.times + 1 });
+    }
+  }
+  return out;
+}
+
 export type Lift = { title: string; now: WorkoutSet; before?: WorkoutSet };
 export const LIFT_DAYS = 28;
 

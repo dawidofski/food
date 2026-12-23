@@ -136,7 +136,7 @@ describe('no personal value in the source tree', () => {
 
 describe('settings: the DeepSeek key', () => {
   test('the field is masked, and a saved key can be cleared', async () => {
-    render(<Settings />);
+    render(<Settings open="connections" />);
     expect(screen.getByLabelText(/deepseek api key/i)).toHaveAttribute('type', 'password');
     type(/deepseek api key/i, 'test-key-abcd1234');
     await click(/save key/i);
@@ -148,7 +148,7 @@ describe('settings: the DeepSeek key', () => {
   });
 
   test('states the privacy consequence before the fallback can be enabled', () => {
-    render(<Settings />);
+    render(<Settings open="connections" />);
     // Narrowed when the label-photo disclosure added a second "sent to DeepSeek": this test is about the
     // PHRASE fallback's sentence, so it names it.
     expect(screen.getByText(/the text of the one phrase it could not match is sent to DeepSeek/i)).toBeInTheDocument();
@@ -322,7 +322,7 @@ describe('settings: erase everything', () => {
 
   test('is confirmed before it runs, and says it cannot be undone', async () => {
     await seed();
-    render(<Settings />);
+    render(<Settings open="backup" />);
     await click(/^erase everything$/i);
     expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
     expect(await allEntriesIncludingTombstones()).toHaveLength(1);
@@ -335,7 +335,7 @@ describe('settings: erase everything', () => {
   test('confirming erases the diary, the profile and the key', async () => {
     await seed();
     const erased = vi.fn();
-    render(<Settings onErased={erased} />);
+    render(<Settings open="backup" onErased={erased} />);
     await click(/^erase everything$/i);
     await click(/yes, erase everything/i);
     await waitFor(() => expect(erased).toHaveBeenCalled());
@@ -350,7 +350,7 @@ describe('settings: erase everything', () => {
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('storage blocked');
     });
-    render(<Settings />);
+    render(<Settings open="backup" />);
     await click(/^erase everything$/i);
     await click(/yes, erase everything/i);
     const alert = await screen.findByRole('alert');
@@ -363,7 +363,7 @@ describe('settings: erase everything', () => {
 
 describe('settings: backup', () => {
   test('offers export and an import with an explicit merge or replace choice, warning before replace', () => {
-    render(<Settings />);
+    render(<Settings open="backup" />);
     expect(screen.getByRole('button', { name: /export/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/import file/i)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /merge/i })).toBeChecked();
@@ -373,7 +373,7 @@ describe('settings: backup', () => {
 
   test('a malformed file shows an error and changes nothing', async () => {
     await putProfile(ownerProfile);
-    render(<Settings />);
+    render(<Settings open="backup" />);
     const input = screen.getByLabelText(/import file/i);
     await act(async () => {
       fireEvent.change(input, { target: { files: [new File(['{oops'], 'd.json')] } });
@@ -384,32 +384,32 @@ describe('settings: backup', () => {
   });
 });
 
-describe('settings: data source and what cannot be checked', () => {
-  test('shows the dataset citation and release from meta.json, and says trans fat cannot be checked', async () => {
-    const meta = { citation: 'USDA FoodData Central. Public domain, CC0 1.0 Universal.', fdcRelease: 'FNDDS 2021-2023 test release', count: 5431, file: 'x.json' };
+describe('settings: whose figures these are', () => {
+  test('credits both food databases with their licences, and says what a scan sends', async () => {
+    const meta = { citation: 'USDA FoodData Central. Public domain, CC0 1.0 Universal.', fdcRelease: 'x', count: 5431, file: 'x.json' };
     vi.stubGlobal('fetch', (async () => ({ ok: true, status: 200, text: async () => JSON.stringify(meta) })) as unknown as typeof fetch);
-    render(<Settings />);
-    const box = await screen.findByTestId('data-source');
-    await waitFor(() => expect(box.textContent).toMatch(/CC0 1\.0/));
-    expect(box.textContent).toMatch(/FNDDS 2021-2023 test release/);
-    expect(screen.getByTestId('trans-fat-limit').textContent).toMatch(/cannot check trans fat/i);
+    render(<Settings open="connections" />);
+    const box = await screen.findByTestId('credits');
+    await waitFor(() => expect(box).toHaveTextContent('CC0 1.0'));
+    expect(box).toHaveTextContent('Open Food Facts');
+    expect(box.querySelectorAll('a[href*="opendatacommons.org"]')).toHaveLength(2);
+    expect(box).toHaveTextContent('A scan sends the barcode and nothing about you');
     vi.unstubAllGlobals();
   });
+});
 
-  test('the barcode section names Open Food Facts, its licence, and what a lookup sends', async () => {
+describe('settings: the four tabs', () => {
+  test('each holds its own, and the others are out of the way', async () => {
     render(<Settings />);
-    const box = await screen.findByTestId('off-source');
-    const text = box.textContent ?? '';
-    expect(text).toMatch(/Open Food Facts/);
-    expect(text).toMatch(/Open Database Licen[cs]e|ODbL/i);
-    expect(box.querySelector('a[href*="opendatacommons.org"]')).not.toBeNull();
-    // the privacy disclosure, in the spirit of the DeepSeek one above it
-    expect(text).toMatch(/only the barcode/i);
-    expect(text).toMatch(/not .*(your diary|diary).*(profile|totals)|diary, your profile/i);
-    // and the two standing rulings
-    expect(text).toMatch(/added sugar/i);
-    expect(text).toMatch(/allergen/i);
-    expect(text).not.toMatch(/allergen-free/i);
+    expect(await screen.findByRole('heading', { name: 'Body data' })).toBeInTheDocument();
+    await click('Connections');
+    for (const h of ['Samsung Health', 'Hevy workouts', /AI help/]) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Body data' })).toBeNull();
+    await click('Backup');
+    for (const h of ['Backup', 'Erase everything']) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Hevy workouts' })).toBeNull();
+    await click('Display');
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeInTheDocument();
   });
 });
 
@@ -421,14 +421,14 @@ describe('the label photo disclosure', () => {
   };
 
   test('is not offered at all without a key and the fallback on', async () => {
-    render(<Settings onErased={() => {}} />);
+    render(<Settings open="connections" onErased={() => {}} />);
     await screen.findByRole('heading', { name: /^settings$/i });
     expect(screen.queryByTestId('label-photo-setting')).toBeNull();
   });
 
   test('says a photo is sent to a third party, before the control that enables it', async () => {
     ready();
-    render(<Settings onErased={() => {}} />);
+    render(<Settings open="connections" onErased={() => {}} />);
     const box = await screen.findByTestId('label-photo-setting');
     const control = within(box).getByRole('checkbox');
     const warning = within(box).getByText(/the photograph itself is sent to DeepSeek/i);
@@ -438,7 +438,7 @@ describe('the label photo disclosure', () => {
 
   test('says what it will and will not read off the label', async () => {
     ready();
-    render(<Settings onErased={() => {}} />);
+    render(<Settings open="connections" onErased={() => {}} />);
     const box = await screen.findByTestId('label-photo-setting');
     expect(within(box).getByText(/per 100 g or per 100 ml column, never a per-serving one/i)).toBeInTheDocument();
     expect(within(box).getByText(/left blank, never zero/i)).toBeInTheDocument();
@@ -447,7 +447,7 @@ describe('the label photo disclosure', () => {
 
   test('starts off, and is its own switch', async () => {
     ready();
-    render(<Settings onErased={() => {}} />);
+    render(<Settings open="connections" onErased={() => {}} />);
     const box = await screen.findByTestId('label-photo-setting');
     expect(within(box).getByRole('checkbox')).not.toBeChecked();
   });
@@ -459,6 +459,7 @@ describe('erasing from inside the app', () => {
     render(<App />);
     await screen.findByRole('heading', { name: /^diary$/i });
     await click(/^settings$/i);
+    await click('Backup');
     await click(/^erase everything$/i);
     await click(/yes, erase everything/i);
     // Settings also has a date-of-birth field, so wait for Settings itself to go before looking for first run's.
@@ -470,7 +471,7 @@ describe('erasing from inside the app', () => {
 
 describe('appearance setting', () => {
   test('defaults to System, saves a choice, applies the dark class, and an erase puts it back', async () => {
-    render(<Settings />);
+    render(<Settings open="display" />);
     const radio = (n: string) => screen.getByRole('radio', { name: n }) as HTMLInputElement;
     expect(radio('System').checked).toBe(true);
     fireEvent.click(radio('Dark'));

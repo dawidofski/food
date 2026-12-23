@@ -321,7 +321,7 @@ function activity(v: unknown, i: number): Activity {
   time(o.startAt, `${w} start`);
   time(o.endAt, `${w} end`);
   if (o.title !== undefined) str(o.title, `${w} title`);
-  for (const k of ['kcal', 'distanceM', 'steps', 'avgHr']) if (o[k] !== undefined) num(o[k], `${w} ${k}`);
+  for (const k of ['kcal', 'distanceM', 'steps', 'avgHr', 'maxHr', 'hardMinutes']) if (o[k] !== undefined) num(o[k], `${w} ${k}`);
   return v as Activity;
 }
 
@@ -369,9 +369,11 @@ function profile(v: unknown): Profile {
   if (o.dob !== undefined) isoDay(o.dob, 'profile date of birth');
   if (o.sex !== undefined) oneOf(o.sex, ['male', 'female', 'unspecified'], 'profile sex');
   if (o.activityLevel !== undefined) oneOf(o.activityLevel, ['sedentary', 'light', 'moderate', 'active', 'veryActive'], 'profile activity level');
+  if (o.build !== undefined) oneOf(o.build, ['average', 'muscular'], 'profile build');
   // Shape only, on purpose: a stored 0 or 150 is not clamped or dropped here. The code that uses body fat rejects an
   // implausible value where it is used, so the person can see it and correct it.
   if (o.bodyFatPct !== undefined) num(o.bodyFatPct, 'profile body fat');
+  if (o.waistCm !== undefined) num(o.waistCm, 'profile waist');
   // An omitted goal stays absent: it is unknown, never a default of hold.
   if (o.goal !== undefined) {
     const g = obj(o.goal, 'profile goal');

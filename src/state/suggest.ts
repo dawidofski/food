@@ -149,9 +149,6 @@ function servingFor(food: DatasetFood, source: FoodSource): Pick<LookupHit, 'ser
   return known && known.food === food.name ? { serving: { grams: known.grams, label: known.serving, ...(known.each ? { each: known.each } : {}) } } : {};
 }
 
-/** Something this person has had more than once at this meal, at the weights they had last time. */
-export type Usual = { key: string; label: string; refs: FoodRef[]; days: number };
-
 const label = (refs: FoodRef[], lookup: FoodLookup): string | undefined => {
   const names: string[] = [];
   for (const r of refs) {
@@ -167,23 +164,18 @@ const slotOf = (e: DiaryEntry): MealSlot => e.meal ?? mealFromClock(new Date(e.a
 /** Entries whose figures were corrected by hand are left out: one tap here works a food out afresh. */
 const repeatable = (e: DiaryEntry): boolean => e.items.length > 0 && !(e.correctedKeys && e.correctedKeys.length > 0);
 
-/** The usual things for a meal: the same foods logged together on at least two different days, most often first. */
-export function usualFor(entries: DiaryEntry[], meal: MealSlot, lookup: FoodLookup, limit = 4): Usual[] {
-  const groups = new Map<string, { last: DiaryEntry; days: Set<string> }>();
+/** One thing logged at a meal before, with the last time it was and on how many days. */
+export type RecentAtMeal = { key: string; entry: DiaryEntry; days: number };
+
+/** What was logged at this meal lately, newest first and each thing once, to log again with one tap. */
+export function recentAtMeal(entries: DiaryEntry[], meal: MealSlot): RecentAtMeal[] {
+  const by = new Map<string, { entry: DiaryEntry; days: Set<string> }>();
   for (const e of [...entries].sort((a, b) => a.at.localeCompare(b.at))) {
-    if (slotOf(e) !== meal || !repeatable(e)) continue;
+    if (slotOf(e) !== meal || e.items.length === 0) continue;
     const key = e.items.map(keyOf).sort().join('+');
-    const g = groups.get(key);
-    groups.set(key, { last: e, days: (g?.days ?? new Set<string>()).add(localDayKey(e.at)) });
+    by.set(key, { entry: e, days: (by.get(key)?.days ?? new Set<string>()).add(localDayKey(e.at)) });
   }
-  return [...groups.entries()]
-    .filter(([, g]) => g.days.size >= 2)
-    .sort((a, b) => b[1].days.size - a[1].days.size || b[1].last.at.localeCompare(a[1].last.at))
-    .flatMap(([key, g]) => {
-      const text = label(g.last.items, lookup);
-      return text === undefined ? [] : [{ key, label: text, refs: g.last.items, days: g.days.size }];
-    })
-    .slice(0, limit);
+  return [...by].map(([key, x]) => ({ key, entry: x.entry, days: x.days.size })).sort((a, b) => b.entry.at.localeCompare(a.entry.at));
 }
 
 /** Everything in this meal on the most recent earlier day that had it, within a week. */

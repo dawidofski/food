@@ -9,6 +9,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- For the Update button: Android still asks the person, and refuses any version not signed with the same key. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Health Connect, read only. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
@@ -73,7 +76,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Hands the camera app one empty file to put the picture of a label in. -->
+        <!-- Hands the camera app one empty file to put the picture of a label in, and Android a new version to install. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

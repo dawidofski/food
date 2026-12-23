@@ -6,3 +6,14 @@ const KIND: Record<number, string> = {
   71: 'Stretching', 73: 'Open-water swim', 74: 'Pool swim', 76: 'Tennis', 79: 'Walk', 81: 'Weightlifting', 83: 'Yoga',
 };
 export const activityName = (a: { type: number; title?: string }): string => a.title ?? KIND[a.type] ?? 'Activity';
+
+/** Walks, hikes and runs: the ones people tell in minutes per kilometre. */
+const ON_FOOT = [37, 56, 57, 79];
+
+/** Average pace as "9:45 per km", for something done on foot with a distance long enough to tell. Stops count as time. */
+export function paceText(a: { type: number; startAt: string; endAt: string; distanceM?: number }): string | undefined {
+  const s = (Date.parse(a.endAt) - Date.parse(a.startAt)) / 1000;
+  if (!ON_FOOT.includes(a.type) || a.distanceM === undefined || a.distanceM < 200 || !(s > 0)) return undefined;
+  const perKm = Math.round(s / (a.distanceM / 1000));
+  return `${Math.floor(perKm / 60)}:${String(perKm % 60).padStart(2, '0')} per km`;
+}

@@ -4,7 +4,7 @@ import { allSavedMeals as allMealsFromDb, putSavedMeal as putMealInDb } from '@/
 import { mealFromEntry } from '@/domain/savedMeals';
 import SavedMeals from '@/ui/components/SavedMeals';
 import { useHoldUpdates } from '@/state/updates';
-import { amountText, asPicked, eatenFoods, lastFragment, lastSameMeal, suggestFoods, usualFor, type Picked, type Suggestion } from '@/state/suggest';
+import { amountText, asPicked, eatenFoods, lastFragment, lastSameMeal, recentAtMeal, suggestFoods, type Picked, type Suggestion } from '@/state/suggest';
 import { defaultDeps, useEntryFlow, type FlowDeps, type Outcome, type Place } from '@/state/useEntryFlow';
 import { localDayKey } from '@/domain/dayBoundary';
 import { mealFromClock } from '@/domain/meals';
@@ -12,6 +12,7 @@ import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
 import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
 import FitsToday from '@/ui/components/FitsToday';
 import Plate from '@/ui/components/Plate';
+import QuickAdd from '@/ui/components/QuickAdd';
 import VoiceInput from '@/ui/components/VoiceInput';
 import { fmtGrams } from '@/ui/format';
 import { useToday } from '@/ui/useToday';
@@ -21,7 +22,7 @@ import { FoodEditor } from './MyFoods';
 import ScanBarcode, { type ScanDeps } from './ScanBarcode';
 
 const RECENT_LIMIT = 8;
-/** How far back "usual" looks. Long enough for a habit to show, short enough that an old one fades. */
+/** How far back the quick list and the suggestions look. Long enough for a habit to show, short enough that an old one fades. */
 const USUAL_DAYS = 45;
 
 /** Which day the copied meal was on, seen from the day it is being copied to. */
@@ -130,7 +131,7 @@ export default function Log({
     () => (ready ? suggestFoods(lastFragment(slowDraft).fragment, deps.lookup, eaten) : []),
     [ready, slowDraft, deps.lookup, eaten],
   );
-  const usual = useMemo(() => (ready ? usualFor(history, meal, deps.lookup) : []), [ready, history, meal, deps.lookup]);
+  const quick = useMemo(() => recentAtMeal(history, meal), [history, meal]);
   const same = useMemo(() => (ready ? lastSameMeal(history, meal, dayKey, deps.lookup) : undefined), [ready, history, meal, dayKey, deps.lookup]);
 
   /** The finished words stay in the box; the half-typed one becomes a food on the plate. */
@@ -304,19 +305,7 @@ export default function Log({
           <span className="block text-sm text-slate-700 dark:text-slate-300">{same.label}</span>
         </button>
       )}
-      {nothingYet && usual.length > 0 && (
-        <section aria-label={`Usual for ${MEAL_NAME[meal].toLowerCase()}`} className="space-y-1">
-          <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">{`Usual for ${MEAL_NAME[meal].toLowerCase()}`}</h2>
-          <div className="flex flex-wrap gap-2">
-            {usual.map((u) => (
-              <button key={u.key} type="button" onClick={() => logRefs(u.refs, '')} className="min-h-11 rounded-full border border-slate-500 px-4 text-left text-base">
-                {u.label}
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">One tap logs it, in the amount you had last time.</p>
-        </section>
-      )}
+      {nothingYet && <QuickAdd key={meal} meal={meal} recent={quick} todayKey={todayKey} onLog={again} />}
 
       {nothingYet && ready && dayKey === todayKey && <FitsToday deps={deps} history={history} meal={meal} dayKey={dayKey} onLog={(refs) => logRefs(refs, '')} />}
 
@@ -513,7 +502,7 @@ export default function Log({
 
       {recent.length > 0 && (
         <section aria-label="Recent entries">
-          <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">Recent</h2>
+          <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-400">Recent, any meal</h2>
           <ul>
             {recent.map((e) => (
               <EntryRow

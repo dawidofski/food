@@ -10,7 +10,7 @@ import { correctForMany, helpsPredict, link, mean } from '@/domain/stats';
  * the same way in the first and the second half of the days, and knowing it makes better guesses about days it was not
  * learned from. None of that proves a cause, and no screen may say it does.
  */
-type Group = 'night' | 'food' | 'move' | 'feel' | 'supplement' | 'weekend';
+type Group = 'night' | 'food' | 'move' | 'supplement' | 'weekend';
 
 export type Thing = {
   id: string;
@@ -28,7 +28,7 @@ export type Thing = {
   less?: string;
   unit: Unit;
 };
-export type Unit = 'kcal' | 'g' | 'mg' | 'minutes' | 'clock' | 'count' | 'steps' | 'bpm' | 'ms' | 'points' | 'percent' | 'of5' | 'share' | 'cups' | 'kg';
+export type Unit = 'kcal' | 'g' | 'mg' | 'minutes' | 'clock' | 'count' | 'steps' | 'bpm' | 'ms' | 'points' | 'percent' | 'share' | 'cups' | 'kg';
 
 const food = (id: string, unit: Unit, name: string, eat = true): Thing => ({ id, group: 'food', name, unit, high: `with more ${name}`, low: `with less ${name}`, ...(eat ? { more: `eat more ${name}`, less: `eat less ${name}` } : {}) });
 
@@ -36,6 +36,10 @@ export const THINGS: readonly Thing[] = [
   { id: 'sleepMinutes', group: 'night', name: 'sleep', unit: 'minutes', high: 'long nights', low: 'short nights', fromLow: true, more: 'sleep longer', less: 'sleep less' },
   { id: 'deepMinutes', group: 'night', name: 'deep sleep', unit: 'minutes', high: 'nights with more deep sleep', low: 'nights with little deep sleep', fromLow: true, more: 'get more deep sleep', less: 'get less deep sleep' },
   { id: 'remMinutes', group: 'night', name: 'REM sleep', unit: 'minutes', high: 'nights with more REM sleep', low: 'nights with little REM sleep', fromLow: true, more: 'get more REM sleep', less: 'get less REM sleep' },
+  { id: 'awakeMinutes', group: 'night', name: 'time awake at night', unit: 'minutes', high: 'nights with a lot of time awake', low: 'nights with little time awake', more: 'lie awake longer', less: 'lie awake less' },
+  { id: 'bedtime', group: 'night', name: 'your bedtime', unit: 'clock', high: 'late nights', low: 'early nights', more: 'go to bed later', less: 'go to bed earlier' },
+  { id: 'bedShift', group: 'night', name: 'how far your bedtime moves', unit: 'minutes', high: 'nights far from your usual bedtime', low: 'nights close to your usual bedtime' },
+  { id: 'energyScore', group: 'night', name: 'your energy score', unit: 'points', high: 'nights with a high energy score', low: 'nights with a low energy score', fromLow: true, more: 'get a higher energy score', less: 'get a lower energy score' },
   { id: 'sleepScore', group: 'night', name: 'sleep score', unit: 'points', high: 'nights with a good sleep score', low: 'nights with a poor sleep score', fromLow: true, more: 'get a better sleep score', less: 'get a lower sleep score' },
   { id: 'restingHr', group: 'night', name: 'resting heart rate', unit: 'bpm', high: 'nights with a higher resting heart rate', low: 'nights with a lower resting heart rate', more: 'have a higher resting heart rate', less: 'have a lower resting heart rate' },
   { id: 'hrvMs', group: 'night', name: 'heart rate variability', unit: 'ms', high: 'nights with high heart rate variability', low: 'nights with low heart rate variability', fromLow: true, more: 'have higher heart rate variability', less: 'have lower heart rate variability' },
@@ -58,23 +62,21 @@ export const THINGS: readonly Thing[] = [
   { id: 'produce', group: 'food', name: 'fruit and vegetables', unit: 'cups', high: 'with more fruit and vegetables', low: 'with less fruit and vegetables', more: 'eat more fruit and vegetables', less: 'eat less fruit and vegetables' },
   { id: 'snackKcal', group: 'food', name: 'snacks', unit: 'kcal', high: 'with more snacks', low: 'with fewer snacks', more: 'snack more', less: 'snack less' },
   { id: 'afterBreakfastKcal', group: 'food', name: 'what you eat after breakfast', unit: 'kcal', high: '', low: '', more: 'eat more after breakfast', less: 'eat less after breakfast' },
-  { id: 'score', group: 'food', name: 'your day score', unit: 'points', high: 'with a higher score', low: 'with a lower score', more: 'score higher', less: 'score lower' },
+  { id: 'score', group: 'food', name: 'your food score', unit: 'points', high: 'with a higher food score', low: 'with a lower food score', more: 'get a higher food score', less: 'get a lower food score' },
   { id: 'trained', group: 'move', name: 'training', unit: 'share', yesNo: true, high: 'you train', low: 'you do not train' },
   { id: 'steps', group: 'move', name: 'steps', unit: 'steps', high: 'you walk more', low: 'you walk less', more: 'walk more', less: 'walk less' },
   { id: 'lifted', group: 'move', name: 'how much you lift', unit: 'percent', high: 'you lift more', low: 'you lift less', more: 'lift more', less: 'lift less' },
-  { id: 'energyLevel', group: 'feel', name: 'how energetic you feel', unit: 'of5', high: 'you feel more energetic', low: 'you feel more tired', fromLow: true, more: 'feel more energetic', less: 'feel more tired' },
-  { id: 'hunger', group: 'feel', name: 'hunger', unit: 'of5', high: 'you feel hungrier', low: 'you feel less hungry', more: 'feel hungrier', less: 'feel less hungry' },
   { id: 'weekend', group: 'weekend', name: 'the weekend', unit: 'share', yesNo: true, high: 'at the weekend', low: 'on weekdays' },
 ];
 
 /** Asked first and judged on their own, so the hundreds of others tried beside them cannot drown them out. */
 const CORE: readonly [x: string, y: string, lag: 0 | 1][] = [
   ['sleepMinutes', 'energyKcal', 0], ['sleepMinutes', 'fatG', 0], ['sleepMinutes', 'addedSugarsG', 0], ['sleepMinutes', 'snackKcal', 0],
-  ['sleepMinutes', 'hunger', 0], ['sleepMinutes', 'energyLevel', 0], ['sleepMinutes', 'steps', 0], ['sleepMinutes', 'lifted', 0],
-  ['lastMeal', 'sleepMinutes', 1], ['dinnerKcal', 'sleepMinutes', 1], ['lateCaffeine', 'sleepMinutes', 1], ['caffeineMg', 'deepMinutes', 1],
+  ['energyScore', 'energyKcal', 0], ['bedShift', 'sleepMinutes', 0], ['bedShift', 'awakeMinutes', 0], ['bedShift', 'energyKcal', 0], ['bedtime', 'energyKcal', 0], ['sleepMinutes', 'steps', 0], ['sleepMinutes', 'lifted', 0],
+  ['lastMeal', 'sleepMinutes', 1], ['dinnerKcal', 'sleepMinutes', 1], ['lastMeal', 'awakeMinutes', 1], ['lastMeal', 'deepMinutes', 1], ['dinnerKcal', 'awakeMinutes', 1], ['lateCaffeine', 'sleepMinutes', 1], ['caffeineMg', 'deepMinutes', 1],
   ['alcohol', 'sleepMinutes', 1], ['alcohol', 'hrvMs', 1], ['alcohol', 'restingHr', 1], ['breakfastProtein', 'afterBreakfastKcal', 0], ['breakfastProtein', 'snackKcal', 0],
   ['trained', 'proteinG', 0], ['trained', 'energyKcal', 0], ['trained', 'sleepMinutes', 1], ['steps', 'sleepMinutes', 1],
-  ['proteinG', 'hunger', 1], ['fibreG', 'hunger', 1], ['addedSugarsG', 'energyLevel', 1], ['weekend', 'energyKcal', 0], ['weekend', 'score', 0],
+  ['alcohol', 'energyScore', 1], ['addedSugarsG', 'energyScore', 1], ['weekend', 'energyKcal', 0], ['weekend', 'score', 0],
 ];
 const WEEKLY: readonly string[] = ['energyKcal', 'steps', 'trained', 'sleepMinutes'];
 
@@ -116,14 +118,16 @@ export function lagsOf(x: Thing, y: Thing): (0 | 1)[] {
   if (x.id === 'breakfastProtein' && y.id === 'snackKcal') return [0];
   switch (x.group) {
     // These two are filed by the calendar day they were measured in, so they are not known to come before its food.
-    case 'night': return y.group === 'night' || x.id === 'restingHr' || x.id === 'hrvMs' ? [] : [0];
+    case 'night':
+      // How far a bedtime is from the usual one can go with a worse night. Every other pair within a night is one measurement twice.
+      if (y.group === 'night') return x.id === 'bedShift' && ['sleepMinutes', 'deepMinutes', 'remMinutes', 'awakeMinutes'].includes(y.id) ? [0] : [];
+      return x.id === 'restingHr' || x.id === 'hrvMs' ? [] : [0];
     case 'food':
       if (y.group !== 'food') return [1];
       return FOOD_TO_FOOD.x.includes(x.id) && FOOD_TO_FOOD.y.includes(y.id) ? [1] : [];
-    case 'move': return y.group === 'food' ? [0, 1] : y.group === 'move' ? [] : [1];
-    // A check-in has no hour, so it may come after the day's food: only the day after is surely later.
-    case 'feel': return y.group === 'food' || y.group === 'night' ? [1] : [];
-    case 'supplement': return y.group === 'night' || y.group === 'feel' ? [1] : [];
+    // The day before is part of the energy score, so moving goes with it by arithmetic.
+    case 'move': return y.id === 'energyScore' || y.group === 'move' ? [] : y.group === 'food' ? [0, 1] : [1];
+    case 'supplement': return y.group === 'night' ? [1] : [];
     case 'weekend': return y.group === 'night' ? [1] : [0];
   }
 }

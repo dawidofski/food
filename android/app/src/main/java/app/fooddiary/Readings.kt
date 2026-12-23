@@ -45,6 +45,9 @@ private val AWAKE = setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecor
 private fun minutesIn(s: SleepSessionRecord, stages: Set<Int>): Long =
     s.stages.filter { it.stage in stages }.fold(Duration.ZERO) { sum, it -> sum + Duration.between(it.startTime, it.endTime) }.toMinutes()
 
+/** A light, deep or REM stage, or one awake: without any of them, nothing can be said of the time awake. */
+private val STAGED = AWAKE + setOf(SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_DEEP, SleepSessionRecord.STAGE_TYPE_REM)
+
 /** The length of a sleep without the time awake, when the watch recorded stages; otherwise from start to end. */
 private fun minutesAsleep(s: SleepSessionRecord): Long = Duration.between(s.startTime, s.endTime).toMinutes() - minutesIn(s, AWAKE)
 
@@ -63,14 +66,27 @@ private val KINDS: Map<String, Set<String>> = linkedMapOf(
 val PERMISSIONS: Set<String> = KINDS.values.flatten().toSet()
 
 /**
+ * What was worked out for nights and exercise that ended over a day ago, for as long as the app stays loaded. Each takes
+ * questions of its own, and Health Connect only answers so many a day.
+ */
+private val known = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+private suspend fun once(record: Record, ended: Instant, more: String, find: suspend () -> JSONObject): JSONObject {
+    val key = "${record.metadata.id}|${record.metadata.lastModifiedTime}|$more"
+    known[key]?.let { return it }
+    return find().also { if (record.metadata.id.isNotEmpty() && ended < Instant.now().minus(Duration.ofDays(1))) known[key] = it }
+}
+
+/**
  * The last 30 days as the JSON the food diary reads: `{"v":2,"days":[{"date":"2026-12-01","steps":8123,…}],
  * "weights":[["2026-12-01",80.1]],"activities":[{"start":…,"end":…,"type":79,…}],"no":[]}`. An unknown figure is left out,
  * never 0; `no` names what this app has not been allowed to read in full.
  *
  * Steps, distance, floors and energy are Health Connect's own totals, which count a walk once when both a watch and a
  * phone recorded it. Sleep is the longest one that ended that day, so a siesta does not make a night look longer.
+ *
+ * `hardFrom` is the heart rate from which exercise is hard for this person, which the page knows. 0 when it does not.
  */
-suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, today: LocalDate = LocalDate.now()): JSONObject {
+suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, hardFrom: Long, today: LocalDate = LocalDate.now()): JSONObject {
     val zone = ZoneId.systemDefault()
     val first = today.minusDays(DAYS - 1)
     val all = TimeRangeFilter.between(first.atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant())
@@ -135,6 +151,20 @@ suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, today:
         put(d, "sleepMinutes", minutesAsleep(night))
         minutesIn(night, setOf(SleepSessionRecord.STAGE_TYPE_DEEP)).takeIf { it > 0 }?.let { put(d, "deepMinutes", it) }
         minutesIn(night, setOf(SleepSessionRecord.STAGE_TYPE_REM)).takeIf { it > 0 }?.let { put(d, "remMinutes", it) }
+        minutesIn(night, setOf(SleepSessionRecord.STAGE_TYPE_LIGHT)).takeIf { it > 0 }?.let { put(d, "lightMinutes", it) }
+        if (night.stages.any { it.stage in STAGED && it.stage !in AWAKE }) put(d, "awakeMinutes", minutesIn(night, AWAKE))
+        // By the clock where the person slept. A night that began before noon of the day before is left without a bedtime.
+        val bed = night.startTime.atZone(night.startZoneOffset ?: zone).toLocalDateTime()
+        val up = night.endTime.atZone(night.endZoneOffset ?: zone).toLocalDateTime()
+        Duration.between(d.minusDays(1).atTime(12, 0), bed).toMinutes().takeIf { it >= 0 }?.let { put(d, "bedAt", it) }
+        put(d, "wakeAt", (up.hour * 60 + up.minute).toLong())
+        if (may(HeartRateRecord::class)) {
+            val heart = once(night, night.endTime, "night") {
+                val r = client.aggregate(AggregateRequest(setOf(HeartRateRecord.BPM_AVG), TimeRangeFilter.between(night.startTime, night.endTime)))
+                JSONObject().apply { r[HeartRateRecord.BPM_AVG]?.let { put("avg", it) } }
+            }
+            heart.optLong("avg").takeIf { it > 0 }?.let { put(d, "sleepHr", it) }
+        }
     }
 
     /** What was measured before midnight in a sleep belongs to the morning it ended, as the sleep itself does. */
@@ -158,7 +188,9 @@ suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, today:
     records(WeightRecord::class).sortedBy { it.time }.forEach { weights[dayOf(it.time, it.zoneOffset)] = it.weight.inKilograms }
 
     val activities = JSONArray()
-    records(ExerciseSessionRecord::class).forEach { activities.put(activity(client, it, burnt, ::may)) }
+    records(ExerciseSessionRecord::class).forEach { s ->
+        activities.put(once(s, s.endTime, "$hardFrom|${granted.hashCode()}") { activity(client, s, burnt, hardFrom, ::may) })
+    }
 
     return JSONObject()
         .put("v", 2)
@@ -169,7 +201,7 @@ suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, today:
 }
 
 /** One walk, run or workout with what was recorded while it lasted. */
-private suspend fun activity(client: HealthConnectClient, s: ExerciseSessionRecord, burnt: List<Pair<Instant, Instant>>, may: (KClass<out Record>) -> Boolean): JSONObject {
+private suspend fun activity(client: HealthConnectClient, s: ExerciseSessionRecord, burnt: List<Pair<Instant, Instant>>, hardFrom: Long, may: (KClass<out Record>) -> Boolean): JSONObject {
     // Without energy recorded for most of it, the total may only be Health Connect's guess at resting energy.
     val measured = timeIn(burnt.sortedBy { it.first }, s.startTime, s.endTime).toMillis() * 10 >= Duration.between(s.startTime, s.endTime).toMillis() * 8
     val metrics = buildSet<AggregateMetric<*>> {
@@ -177,7 +209,7 @@ private suspend fun activity(client: HealthConnectClient, s: ExerciseSessionReco
         if (may(DistanceRecord::class)) add(DistanceRecord.DISTANCE_TOTAL)
         if (measured && may(TotalCaloriesBurnedRecord::class)) add(TotalCaloriesBurnedRecord.ENERGY_TOTAL)
         if (may(ActiveCaloriesBurnedRecord::class)) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
-        if (may(HeartRateRecord::class)) add(HeartRateRecord.BPM_AVG)
+        if (may(HeartRateRecord::class)) { add(HeartRateRecord.BPM_AVG); add(HeartRateRecord.BPM_MAX) }
     }
     val r: AggregationResult? = if (metrics.isEmpty() || s.endTime <= s.startTime) null
         else client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime)))
@@ -188,7 +220,38 @@ private suspend fun activity(client: HealthConnectClient, s: ExerciseSessionReco
     keep("distanceM", r?.get(DistanceRecord.DISTANCE_TOTAL)?.inMeters)
     keep("steps", r?.get(StepsRecord.COUNT_TOTAL))
     keep("avgHr", r?.get(HeartRateRecord.BPM_AVG))
+    keep("maxHr", r?.get(HeartRateRecord.BPM_MAX))
+    if (hardFrom > 0 && r?.get(HeartRateRecord.BPM_MAX) != null) hardMinutes(client, s, hardFrom)?.let { out.put("hardMinutes", it) }
     return out
+}
+
+/**
+ * How long the heart rate was at `hardFrom` or above. Each measurement stands until the next one, for a minute at most.
+ * Null when the measurements are too far apart to cover most of the exercise.
+ */
+private suspend fun hardMinutes(client: HealthConnectClient, s: ExerciseSessionRecord, hardFrom: Long): Long? {
+    val samples = mutableListOf<HeartRateRecord.Sample>()
+    var page: String? = null
+    do {
+        // A record may have begun before the exercise did.
+        val answer = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, TimeRangeFilter.between(s.startTime.minus(Duration.ofHours(1)), s.endTime), pageToken = page))
+        answer.records.forEach { r -> r.samples.filterTo(samples) { it.time >= s.startTime && it.time < s.endTime } }
+        page = answer.pageToken
+    } while (!page.isNullOrEmpty())
+    return hardIn(samples.map { it.time to it.beatsPerMinute }, s.endTime, hardFrom, Duration.between(s.startTime, s.endTime))
+}
+
+internal fun hardIn(samples: List<Pair<Instant, Long>>, end: Instant, hardFrom: Long, whole: Duration): Long? {
+    val sorted = samples.sortedBy { it.first }
+    var covered = Duration.ZERO
+    var hard = Duration.ZERO
+    sorted.forEachIndexed { i, (at, bpm) ->
+        val next = if (i + 1 < sorted.size) sorted[i + 1].first else end
+        val stands = minOf(Duration.between(at, next), Duration.ofMinutes(1))
+        covered += stands
+        if (bpm >= hardFrom) hard += stands
+    }
+    return if (covered.toMillis() * 10 >= whole.toMillis() * 8) Math.round(hard.seconds / 60.0) else null
 }
 
 private fun oneDecimal(v: Double): Double = Math.round(v * 10) / 10.0

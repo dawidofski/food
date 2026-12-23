@@ -42,7 +42,7 @@ describe('Samsung Health export', () => {
       ',2026-12-19 22:30:00.000,2026-12-20 05:30:00.000,UTC+0100', '70,2026-12-20 16:00:00.000,2026-12-20 23:30:00.000,UTC+0100',
     ]);
     expect(readSamsung([f], TODAY).days).toEqual([
-      { date: '2026-12-19', sleepScore: 81, sleepMinutes: 450 }, { date: '2026-12-20', sleepMinutes: 420 }, { date: '2026-12-21', sleepScore: 70, sleepMinutes: 450 },
+      { date: '2026-12-19', sleepScore: 81, sleepMinutes: 450, bedAt: 675, wakeAt: 405 }, { date: '2026-12-20', sleepMinutes: 420, bedAt: 690, wakeAt: 390 }, { date: '2026-12-21', sleepScore: 70, sleepMinutes: 450, bedAt: 300, wakeAt: 30 },
     ]);
   });
 

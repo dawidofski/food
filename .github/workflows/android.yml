@@ -166,4 +166,7 @@ jobs:
           notes="Version 1.${{ github.run_number }}. Android 10 or newer. Install it over an older version; the diary in it stays."
           gh release view android > /dev/null 2>&1 || gh release create android --title 'Food Diary for Android' --notes "$notes"
           gh release upload android food-diary.apk --clobber
+          # Last, so the app is never told of a version that is not there yet.
+          echo '${{ github.run_number }}' > version.txt
+          gh release upload android version.txt --clobber
           gh release edit android --notes "$notes"

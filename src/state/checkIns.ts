@@ -1,8 +1,8 @@
-import { lsKey } from '@/data/db';
-import type { CheckIn } from '@/domain/dayTable';
-
-/** How the person said they felt on each day: energy and hunger, 1 to 5. Kept with the settings, so a backup carries it. */
-const KEY = lsKey('checkIns');
+/**
+ * How the person said they felt on each day, 1 to 5, in versions that asked. The app works out an energy score by itself
+ * now and asks nothing, but a backup made then still carries these, so they are read and passed on unchanged.
+ */
+type CheckIn = { energy?: number; hunger?: number };
 const ok = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
 
 /** Anything unreadable or out of range reads as not said. */
@@ -19,17 +19,4 @@ export function readCheckIns(raw: string | null): Record<string, CheckIn> {
   } catch {
     return {};
   }
-}
-
-export function getCheckIns(): Record<string, CheckIn> {
-  try {
-    return readCheckIns(localStorage.getItem(KEY));
-  } catch {
-    return {};
-  }
-}
-
-/** Throws if storage is unavailable, so the screen can say so. */
-export function setCheckIn(dayKey: string, c: CheckIn): void {
-  localStorage.setItem(KEY, JSON.stringify({ ...getCheckIns(), [dayKey]: c }));
 }

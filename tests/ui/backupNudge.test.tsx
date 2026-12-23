@@ -166,7 +166,7 @@ describe('the backup nudge: making the copy', () => {
 
   test('exporting from Settings records the date too', async () => {
     await seedEntries(1);
-    render(<Settings />);
+    render(<Settings open="backup" />);
     const b = await screen.findByRole('button', { name: /export everything/i });
     await act(async () => {
       fireEvent.click(b);
@@ -228,7 +228,7 @@ describe('persistent storage', () => {
     expect(await screen.findByRole('heading', { name: /^diary$/i })).toBeInTheDocument();
     cleanup();
 
-    render(<Settings />);
+    render(<Settings open="backup" />);
     expect(await screen.findByTestId('storage-promise')).toHaveTextContent(/does not say/i);
   });
 
@@ -236,12 +236,12 @@ describe('persistent storage', () => {
     const persist = vi.fn(async () => true);
     const persisted = vi.fn(async () => true);
     fakeStorageManager({ persist, persisted });
-    render(<Settings />);
+    render(<Settings open="backup" />);
     expect(await screen.findByTestId('storage-promise')).toHaveTextContent(/has agreed to keep/i);
     cleanup();
 
     persisted.mockImplementation(async () => false);
-    render(<Settings />);
+    render(<Settings open="backup" />);
     expect(await screen.findByTestId('storage-promise')).toHaveTextContent(/has not promised to keep/i);
   });
 
@@ -264,7 +264,7 @@ describe('persistent storage', () => {
 
 describe('settings: what it says about copies and storage', () => {
   test('with no copy ever made it says so, and never claims anything is backed up', async () => {
-    render(<Settings />);
+    render(<Settings open="backup" />);
     const line = await screen.findByTestId('last-copy');
     expect(line).toHaveTextContent(/no copy has been made/i);
     expect(line.textContent).not.toMatch(/safe|backed up/i);
@@ -272,7 +272,7 @@ describe('settings: what it says about copies and storage', () => {
 
   test('after a copy it shows the date and says what the app cannot know', async () => {
     recordExportOffered(new Date('2026-10-05T09:00:00'));
-    render(<Settings />);
+    render(<Settings open="backup" />);
     const line = await screen.findByTestId('last-copy');
     expect(line).toHaveTextContent(/5 October 2026/);
     expect(line.textContent).toMatch(/cannot tell whether/i);

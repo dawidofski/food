@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getProfile, isDbBlocked, onDbBlocked } from '@/data/db';
+import { lookForUpdateIfDue } from '@/state/appUpdate';
 import { backupOnOpen } from '@/state/fileBackup';
 import { isApp, onApp } from '@/state/native';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
@@ -76,10 +77,11 @@ export default function App() {
   useEffect(() => {
     const save = () => void backupOnOpen().catch(() => undefined);
     save();
+    void lookForUpdateIfDue();
     // The Android app is closed by going back to the home screen and stays loaded for days, so there opening it is
     // usually coming back. `backupOnOpen` itself sees whether a day has passed.
     if (!isApp()) return;
-    const look = () => { if (document.visibilityState === 'visible') save(); };
+    const look = () => { if (document.visibilityState === 'visible') { save(); void lookForUpdateIfDue(); } };
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, []);
@@ -97,6 +99,8 @@ export default function App() {
   const [scanFirst, setScanFirst] = useState(false);
   /** Which part of Food to open on; set by the diary's way in to supplements, and only for that one visit. */
   const [foodView, setFoodView] = useState<FoodView>('batches');
+  /** Which tab of Settings to open on, set by a button elsewhere that leads to it. */
+  const [settingsView, setSettingsView] = useState<'profile' | 'connections'>('profile');
   /** Bumped when workouts or health figures were brought in from another app. */
   const [broughtIn, setBroughtIn] = useState(0);
   /** Counts the sheets opened, so asking for a new one while an empty one is open starts it over. */
@@ -176,10 +180,11 @@ export default function App() {
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
       {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onChanged={() => setChanged((n) => n + 1)} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
-      {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => setTab('settings')} />}
+      {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => { setSettingsView('connections'); setTab('settings'); }} onProfile={() => { setSettingsView('profile'); setTab('settings'); }} />}
       {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (
         <Settings
+          open={settingsView}
           onBroughtIn={() => setBroughtIn((n) => n + 1)}
           onErased={() => {
             setDraft('');
@@ -238,7 +243,7 @@ export default function App() {
             type="button"
             aria-label={t.label}
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => { setDraft(''); setFoodView('batches'); setTab(t.id); }}
+            onClick={() => { setDraft(''); setFoodView('batches'); setSettingsView('profile'); setTab(t.id); }}
             className={`flex min-h-12 flex-1 items-center justify-center rounded-2xl ${tab === t.id ? 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100' : 'text-slate-600 dark:text-slate-400'}`}
           >
             <NavIcon name={t.icon} />

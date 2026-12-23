@@ -1,72 +1,76 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { loadDatasetMeta, type DatasetMeta } from '@/data/foodRepository';
 import { clearApiKey, getApiKey, isAiSwitchedOn, isLabelPhotoSwitchedOn, maskKey, setAiSwitch, setApiKey, setLabelPhotoSwitch } from '@/state/aiSettings';
 import { backupStatus } from '@/state/fileBackup';
-import { appVersion, isApp, updatesUrl } from '@/state/native';
+import { isApp } from '@/state/native';
 import HealthConnectSource from '@/ui/components/HealthConnectSource';
 import HevySource from '@/ui/components/HevySource';
 import WidgetSettings from '@/ui/components/WidgetSettings';
 import SamsungSource from '@/ui/components/SamsungSource';
+import UpdateApp from '@/ui/components/UpdateApp';
 import { BackupSettings, EraseSettings, StorageSettings } from './DataSettings';
 import ProfileSettings from './ProfileSettings';
 import ThemeSettings from './ThemeSettings';
 
+type Tab = 'profile' | 'connections' | 'backup' | 'display';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'profile', label: 'Profile' },
+  { id: 'connections', label: 'Connections' },
+  { id: 'backup', label: 'Backup' },
+  { id: 'display', label: 'Display' },
+];
+
 /**
- * Settings: body data and targets, the apps figures come from, the optional DeepSeek fallback, backup and erase. The fallback is off until a key
- * is entered and the person turns it on, and what it sends is stated here, above the control that enables it.
+ * Settings in four tabs: body and targets; the services figures and help come from; backup and erase; widgets and
+ * appearance. The DeepSeek fallback is off until a key is entered and the person turns it on, and what it sends is stated
+ * above the control that enables it.
  */
-export default function Settings({ onErased, onBroughtIn }: { onErased?: () => void; /** Told when workouts or health figures were brought in here. */ onBroughtIn?: () => void }) {
+export default function Settings({ onErased, onBroughtIn, open = 'profile' }: { onErased?: () => void; /** Told when workouts or health figures were brought in here. */ onBroughtIn?: () => void; open?: Tab }) {
+  const [tab, setTab] = useState<Tab>(open);
   /** Bumped after an import or an erase, so every section re-reads what is now stored. */
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
-  /** The browser has taken back its leave to write the backup file. Said here, since the section itself is closed. */
+  /** The automatic backup needs the person. Said on every tab, since they may never open the one it is on. */
   const [stopped, setStopped] = useState(false);
   useEffect(() => {
     let live = true;
     void backupStatus().then((b) => { if (live) setStopped(b.kind === 'blocked'); }).catch(() => undefined);
     return () => { live = false; };
-  }, [version]);
+  }, [version, tab]);
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
       <h1>Settings</h1>
-      <section key={`apps-${version}`} aria-labelledby="apps-h" className="space-y-3">
-        <h2 id="apps-h" className="text-lg font-semibold">Connected apps</h2>
-        <HealthConnectSource onChanged={() => onBroughtIn?.()} />
-        <HevySource onChanged={() => onBroughtIn?.()} />
-        <SamsungSource onChanged={() => onBroughtIn?.()} />
-      </section>
-      <Group title="Your profile: body, goal and targets"><ProfileSettings key={`profile-${version}`} /></Group>
-      <Group title="Backup and storage" {...(stopped ? { alert: 'The automatic backup is not running' } : {})}>
-        <BackupSettings onImported={refresh} />
-        <StorageSettings />
-      </Group>
-      <Group title="AI for foods the app does not know"><AiSettings key={`ai-${version}`} /></Group>
-      {isApp() && <Group title="Widgets on your home screen"><WidgetSettings /></Group>}
-      <Group title="Appearance"><ThemeSettings key={`theme-${version}`} /></Group>
-      <Group title="Where the food figures come from">
-        <DataSourceSettings />
-        <BarcodeSettings />
-      </Group>
-      <Group title="Erase everything"><EraseSettings onErased={() => { refresh(); onErased?.(); }} /></Group>
-      {isApp() && (
-        <p className="px-4 pb-2 text-sm text-slate-600 dark:text-slate-400">
-          {`Version ${appVersion()}. `}<a className="underline" href={updatesUrl()} target="_blank" rel="noreferrer noopener">Look for a newer one</a>
-        </p>
+      <div role="group" aria-label="Settings views" className="segments [grid-auto-columns:auto]">
+        {TABS.map((t) => <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
+      </div>
+      {stopped && tab !== 'backup' && (
+        <p role="status" className="text-sm text-red-800 dark:text-red-300">The automatic backup is not running. <button type="button" onClick={() => setTab('backup')} className="min-h-11 underline">Open Backup</button></p>
       )}
+      {tab === 'profile' && <ProfileSettings key={`profile-${version}`} />}
+      {tab === 'connections' && (
+        <>
+          <HealthConnectSource onChanged={() => onBroughtIn?.()} />
+          <HevySource onChanged={() => onBroughtIn?.()} />
+          <SamsungSource onChanged={() => onBroughtIn?.()} />
+          <AiSettings key={`ai-${version}`} />
+          <Credits />
+        </>
+      )}
+      {tab === 'backup' && (
+        <>
+          <BackupSettings onImported={refresh} />
+          <StorageSettings />
+          <EraseSettings onErased={() => { refresh(); onErased?.(); }} />
+        </>
+      )}
+      {tab === 'display' && (
+        <>
+          {isApp() && <><h2 className="px-1 text-base font-semibold">Widgets on your home screen</h2><WidgetSettings /></>}
+          <ThemeSettings key={`theme-${version}`} />
+        </>
+      )}
+      {isApp() && <UpdateApp />}
     </main>
-  );
-}
-
-/** One subject of the settings, closed until it is wanted. */
-function Group({ title, alert, children }: { title: string; /** Something in it that needs the person. It opens by itself and says so. */ alert?: string; children: ReactNode }) {
-  return (
-    <details open={alert ? true : undefined} className="rounded-3xl bg-white dark:bg-slate-900">
-      <summary className="min-h-14 cursor-pointer py-4 pl-4 pr-12 font-semibold after:right-5 after:top-[1.35rem]">
-        {title}
-        {alert && <span className="block text-sm font-normal text-red-800 dark:text-red-300">{alert}</span>}
-      </summary>
-      <div className="space-y-4 pb-2">{children}</div>
-    </details>
   );
 }
 
@@ -238,94 +242,20 @@ function AiSettings() {
   );
 }
 
-/** Where the numbers come from, and what the app cannot check. Read from the bundled data's own meta.json. */
-function DataSourceSettings() {
+/** The credit both food databases ask for, and what a scan sends. */
+function Credits() {
   const [meta, setMeta] = useState<DatasetMeta | null>(null);
   useEffect(() => {
     let live = true;
     void loadDatasetMeta().then((m) => { if (live) setMeta(m); });
     return () => { live = false; };
   }, []);
+  const link = (href: string, text: string) => <a className="underline" href={href} target="_blank" rel="noreferrer noopener">{text}</a>;
   return (
-    <section aria-labelledby="data-heading" data-testid="data-source" className="space-y-2 card">
-      <h2 id="data-heading" className="text-lg font-semibold">Where the food numbers come from</h2>
-      {meta ? (
-        <>
-          <p className="text-sm">{meta.citation}</p>
-          {meta.release && <p className="text-sm">Release: {meta.release}.</p>}
-        </>
-      ) : (
-        <p className="text-sm">The data source details could not be loaded.</p>
-      )}
-      <p className="text-sm">These are US survey foods, so a food from another country may match a different product or none.</p>
-      <p data-testid="trans-fat-limit" className="text-sm">
-        This food data records no trans fat for any of its foods, so the app cannot check trans fat in anything you log
-        from it. The trans fat warning can still appear for a food you add yourself, if you enter a trans fat figure.
-      </p>
-    </section>
-  );
-}
-
-/**
- * Open Food Facts: what it is, what a lookup sends, and the two standing rulings about what this app will not
- * take from it. Sits beside "Where the food numbers come from", because it is the second place the numbers in
- * this diary can come from. The privacy paragraph is written to the same standard as the DeepSeek disclosure
- * above: it says exactly what leaves the device.
- */
-function BarcodeSettings() {
-  return (
-    <section aria-labelledby="off-heading" data-testid="off-source" className="space-y-2 card">
-      <h2 id="off-heading" className="text-lg font-semibold">Barcodes and Open Food Facts</h2>
-      <p className="text-sm">
-        Scanning a barcode when you log something or cook a batch looks the product up in Open Food Facts, a public database of food
-        products. It is crowdsourced: anyone can add or change any product, the figures were copied off a packet by
-        a member of the public rather than measured in a laboratory, and they may be wrong, stale or incomplete.
-        Anything logged from a scan is marked &ldquo;Open Food Facts&rdquo; wherever it appears, and a batch with a scanned
-        product in it &ldquo;Partly Open Food Facts&rdquo;. Opening a scanned entry shows when the product was last edited there.
-      </p>
-      <p className="text-sm">
-        <strong>What a lookup sends:</strong> only the barcode, and nothing else. Your diary, your profile, your
-        targets and your totals are not sent, and nothing that identifies you goes with the request &mdash; no
-        account, no key, no cookie and no name. Each scan is one request. After restoring a backup, a product in a batch is looked up once more when you edit that batch. Products you have scanned are kept on this device so the
-        same barcode is never asked for twice, and they are removed when you erase everything. A supplement you scan is looked up
-        the same way, for its name only; it is remembered by its barcode once you save it.
-      </p>
-      <ul className="list-disc space-y-1 pl-5 text-sm">
-        <li>
-          <strong>Added sugars are never taken from it.</strong> Open Food Facts records 0 g of added sugar for
-          products that plainly contain it &mdash; a cola, a chocolate biscuit &mdash; and a zero here would be read
-          as a known figure and would silence the added-sugar warning. Added sugar is left unknown for every scanned
-          product. Total sugars are read.
-        </li>
-        <li>
-          <strong>Vitamins, minerals and trans fat are not read from it</strong>, so they are unknown for a scanned
-          product rather than zero.
-        </li>
-        <li>
-          <strong>An empty allergen list is not an all-clear.</strong> The allergen lists there are contributed by
-          the public and are often empty for products that do contain the allergen. If you have flagged an allergen,
-          a scanned product always comes with a note saying it could not be fully checked. Read the packet.
-        </li>
-        <li>
-          The app cannot tell from Open Food Facts whether a product is red or processed meat, so those two warnings
-          do not appear for anything scanned.
-        </li>
-      </ul>
-      <p className="text-sm">
-        Product data from Open Food Facts is made available under the{' '}
-        <a className="underline" href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer noopener">
-          Open Database License (ODbL) 1.0
-        </a>
-        , and individual contents under the{' '}
-        <a className="underline" href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer noopener">
-          Database Contents License 1.0
-        </a>
-        . Open Food Facts is at{' '}
-        <a className="underline" href="https://world.openfoodfacts.org/" target="_blank" rel="noreferrer noopener">
-          openfoodfacts.org
-        </a>
-        .
-      </p>
-    </section>
+    <p data-testid="credits" className="px-1 text-xs text-slate-600 dark:text-slate-400">
+      {meta ? `Food figures: ${meta.citation} ` : ''}
+      Scanned products: {link('https://world.openfoodfacts.org/', 'Open Food Facts')}, under the {link('https://opendatacommons.org/licenses/odbl/1-0/', 'ODbL 1.0')} and
+      the {link('https://opendatacommons.org/licenses/dbcl/1-0/', 'Database Contents License 1.0')}. A scan sends the barcode and nothing about you.
+    </p>
   );
 }

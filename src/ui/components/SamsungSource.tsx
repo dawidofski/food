@@ -146,7 +146,6 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
           </ul>
           <p>
             {preview.changed > 0 ? `${preview.changed} of these days already have a different figure here, which Samsung’s will replace. ` : ''}
-            {'Figures you typed yourself stay. '}
             Steps and energy for the day of the export are left out, because that day was not over.
           </p>
           <div className="flex gap-2">

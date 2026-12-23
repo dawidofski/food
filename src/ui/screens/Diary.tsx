@@ -8,6 +8,7 @@ import { isKnownValue } from '@/domain/nutrients';
 import { computeTargets, currentWeightKg } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS } from '@/domain/totals';
 import { scoreDay } from '@/domain/score';
+import { loadDayHealth, type DayHealth } from '@/state/dayHealth';
 import { loadRewards, type Rewards } from '@/state/rewards';
 import { requestPersistenceOnce } from '@/state/persistentStorage';
 import { defaultDeps, type FlowDeps } from '@/state/useEntryFlow';
@@ -16,18 +17,21 @@ import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import DayFigures from '@/ui/components/DayFigures';
 import DayIntake from '@/ui/components/DayIntake';
-import DayHealthForm from '@/ui/components/DayHealthForm';
-import CheckInRow from '@/ui/components/CheckInRow';
+import AllNutrients from '@/ui/components/AllNutrients';
+import SleepCard from '@/ui/components/SleepCard';
 import ScoreLine from '@/ui/components/ScoreLine';
 import DayTiles from '@/ui/components/DayTiles';
 import DayWorkouts from '@/ui/components/DayWorkouts';
 import MealSection from '@/ui/components/MealSection';
+import BuildPrompt from '@/ui/components/BuildPrompt';
+import UpdateApp from '@/ui/components/UpdateApp';
 import BackupNudge from '@/ui/components/BackupNudge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import { MEAL_COLOR } from '@/ui/mealColor';
+import { useDayIntake } from '@/ui/useDayIntake';
 import EntryDetail from './EntryDetail';
 
 const timeOf = (at: string): string => {
@@ -78,11 +82,11 @@ export default function Diary({
    * reads "Nothing logged on this day" about food that is already saved.
    */
   reloadToken?: number;
-  /** Bumped only when health figures or workouts were brought in, so the day's form shows them and is otherwise left alone. */
+  /** Bumped when health figures or workouts were brought in. */
   healthToken?: number;
   /** Told which day is on screen, so the log button adds to that day. Null for today, whichever day that is by then. */
   onDayShown?: (dayKey: string | null) => void;
-  /** Told when an entry or a figure of a day was changed here. */
+  /** Told when an entry was changed here. */
   onChanged?: () => void;
   /** Opens the log sheet for one meal of the day on screen. */
   onAdd?: (place: Place) => void;
@@ -123,8 +127,6 @@ export default function Diary({
   const [reload, setReload] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  /** Bumped when a figure is corrected by hand, so the tiles show it. */
-  const [typed, setTyped] = useState(0);
 
   const [reported, setReported] = useState<ReportedExpenditure | undefined>(undefined);
 
@@ -140,7 +142,7 @@ export default function Diary({
     let live = true;
     void loadReportedEnergy(deps.now(), deps.store.healthDaysBetween).then((r) => { if (live) setReported(r); });
     return () => { live = false; };
-  }, [deps, reload, reloadToken, healthToken, typed]);
+  }, [deps, reload, reloadToken, healthToken]);
 
   /**
    * Ask the browser once to keep this app's data. Here rather than at start-up because the diary is a resting
@@ -176,7 +178,19 @@ export default function Diary({
     let live = true;
     loadRewards(deps.now()).then((r) => { if (live) setRewards(r); }, () => undefined);
     return () => { live = false; };
-  }, [deps, reload, reloadToken, healthToken, todayKey, typed]);
+  }, [deps, reload, reloadToken, healthToken, todayKey]);
+
+  const [measured, setMeasured] = useState<DayHealth | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadDayHealth(dayKey).then((h) => { if (live) setMeasured(h); }, () => undefined);
+    return () => { live = false; };
+  }, [dayKey, healthToken, reloadToken]);
+  /** Never another day's, while the one on screen is being read. */
+  const health = measured?.key === dayKey ? measured : null;
+
+  const targets = computeTargets(profile, now, reported?.kcal);
+  const intake = useDayIntake({ entries, dayKey, profile, targets, now, reloadToken });
 
   const opened = openId === null ? undefined : entries.find((e) => e.id === openId);
   if (opened) {
@@ -191,7 +205,6 @@ export default function Diary({
   const totals = dayTotals(entries, dayKey);
   const dayEntries = entries.filter((e) => dayTotals([e], dayKey).entryCount > 0);
   const byMeal = mealTotals(entries, dayKey);
-  const targets = computeTargets(profile, now, reported?.kcal);
   const scored = dayKey < todayKey ? rewards?.days.find((d) => d.key === dayKey)?.score : undefined;
   const news = rewards && [
     ...(rewards.fresh.level !== undefined ? [`reached level ${rewards.fresh.level}`] : []),
@@ -218,12 +231,13 @@ export default function Diary({
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <h1>Diary</h1>
-        <div className="flex items-center gap-1">
-          {dayKey !== todayKey && (
-            <button type="button" onClick={() => goTo(todayKey)} className="min-h-11 px-2 text-sm underline">Today</button>
-          )}
+      <div className="flex items-center justify-between gap-2">
+        {/* The way back to today takes the title's place, so nothing else on the line moves. */}
+        <h1 className={dayKey === todayKey ? undefined : 'sr-only'}>Diary</h1>
+        {dayKey !== todayKey && (
+          <button type="button" onClick={() => goTo(todayKey)} className="min-h-11 shrink-0 rounded-full bg-slate-200 px-4 text-sm font-medium dark:bg-slate-800">Today</button>
+        )}
+        <div className="flex shrink-0 items-center gap-1">
           <button type="button" aria-label="A week earlier" onClick={() => moveWeek(-7)} className="min-h-11 min-w-11 text-xl">‹</button>
           <label htmlFor="diary-day" className="sr-only">Go to a day</label>
           <input
@@ -256,6 +270,9 @@ export default function Diary({
 
       <BackupNudge now={deps.now} countEntries={deps.store.countActiveEntries ?? countActiveEntries} />
 
+      {dayKey === todayKey && <UpdateApp key={reloadToken} quiet />}
+      {profile && dayKey === todayKey && <BuildPrompt profile={profile} now={now} {...(reported ? { reportedKcal: reported.kcal } : {})} onSaved={(p) => { setProfile(p); onChanged?.(); }} />}
+
       {news && onRewards && (
         <button type="button" onClick={onRewards} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl bg-yolk-400 px-4 py-2 text-left text-sm font-medium text-ink">
           <span>{`You ${news}`}</span><span className="shrink-0 underline">See</span>
@@ -271,7 +288,8 @@ export default function Diary({
           targets={targets}
           {...(profile?.activityLevel ? { activityLevel: profile.activityLevel } : {})}
           {...(reported?.days !== undefined ? { reportedDays: reported.days } : {})}
-          score={<ScoreLine key={dayKey} score={scoreDay(totals, dayEntries, targets)} finished={dayKey < todayKey} {...(scored !== undefined ? { given: scored } : {})} />}
+          score={<ScoreLine key={dayKey} score={scoreDay(totals, dayEntries, targets)} finished={dayKey < todayKey} health={health} {...(scored !== undefined ? { given: scored } : {})} />}
+          all={<AllNutrients totals={totals} targets={targets} intake={typeof intake === 'object' ? intake : undefined} allergens={profile?.flaggedAllergens ?? []} />}
           emptyText="Nothing logged on this day."
         />
       )}
@@ -288,14 +306,16 @@ export default function Diary({
         );
       })}</div>}
 
-      {loaded && !loadError && <DayIntake entries={entries} dayKey={dayKey} profile={profile} targets={targets} now={now} reloadToken={reloadToken} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
+      {loaded && !loadError && intake === 'unreadable' && <p role="alert" className="text-sm">Your supplements could not be read. Nothing has been lost.</p>}
+      {loaded && !loadError && typeof intake === 'object' && <DayIntake day={intake} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}
 
-      <div className="space-y-2 card">
-        <CheckInRow dayKey={dayKey} />
-        <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
-        <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
-        <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => { setTyped((n) => n + 1); onChanged?.(); }} />
-      </div>
+      {health && (
+        <div className="space-y-2 card">
+          <DayTiles health={health} todayKey={todayKey} targets={targets} />
+          <DayWorkouts health={health} {...(weightKg !== undefined ? { weightKg } : {})} />
+        </div>
+      )}
+      {health && <SleepCard health={health} />}
     </main>
   );
 }

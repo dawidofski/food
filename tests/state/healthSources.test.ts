@@ -218,14 +218,14 @@ describe('figures from the Health Connect helper', () => {
     expect(await getHealthDay('2026-12-20')).toMatchObject({ energyBurnedKcal: 2700, steps: 8000 });
   });
 
-  test('a figure corrected by hand is never replaced, higher or lower', async () => {
-    await putHealthDay({ date: '2026-12-20', steps: 6000, energyBurnedKcal: 2400, typed: ['steps', 'energyBurnedKcal'] });
+  test('a figure typed by hand in an older version gives way to the reading, and the rest keep their mark', async () => {
+    await putHealthDay({ date: '2026-12-20', steps: 6000, sleepScore: 81, typed: ['steps', 'sleepScore'] });
     await applyHealthLink(parseHealthLink(link(v2()), '2026-12-22')!);
-    expect(await getHealthDay('2026-12-20')).toMatchObject({ steps: 6000, energyBurnedKcal: 2400, distanceM: 5200 });
+    expect(await getHealthDay('2026-12-20')).toMatchObject({ steps: 8000, sleepScore: 81, distanceM: 5200, typed: ['sleepScore'] });
     const text = await (await exportAll()).text();
     await eraseEverything();
     await importAll(new File([text], 'b.json'), 'replace');
-    expect((await getHealthDay('2026-12-20'))!.typed).toEqual(['steps', 'energyBurnedKcal']);
+    expect((await getHealthDay('2026-12-20'))!.typed).toEqual(['sleepScore']);
   });
 
   test('accents arrive as they were written', () => {

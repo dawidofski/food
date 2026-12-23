@@ -1,14 +1,17 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { addEntry, allDoses, allSupplements, deleteSupplement, eraseEverything, putProfile, putSupplement, setDose } from '@/data/db';
+import { addEntry, allDoses, allSupplements, deleteSupplement, eraseEverything, lsKey, putProfile, putSupplement, setDose } from '@/data/db';
 import * as repo from '@/data/foodRepository';
 import { lastNDayKeys, localDayKey } from '@/domain/dayBoundary';
 import { computeTargets } from '@/domain/targets';
+import { dayTotals } from '@/domain/totals';
 import type { DiaryEntry } from '@/types/diary';
 import type { NutrientSet } from '@/types/nutrients';
 import type { Supplement } from '@/types/supplement';
+import AllNutrients from '@/ui/components/AllNutrients';
 import DayIntake from '@/ui/components/DayIntake';
+import { useDayIntake } from '@/ui/useDayIntake';
 import Supplements from '@/ui/screens/Supplements';
 import type { ScanDeps } from '@/ui/screens/ScanBarcode';
 import Overview from '@/ui/screens/Overview';
@@ -22,6 +25,13 @@ const meal = (day: string, nutrients: NutrientSet, over: Partial<DiaryEntry> = {
   nutrients, coverage: Object.fromEntries(Object.keys(nutrients).map((k) => [k, 'known'])), classification: flags, warningsShown: [], userAction: 'added', state: 'active', ...over,
 });
 const supp = (over: Partial<Supplement> = {}): Supplement => ({ id: 's1', name: 'Zinc', unit: 'tablet', amounts: { zincMg: 10 }, usual: 1, active: true, addedAt: '2026-12-01T00:00:00.000Z', ...over });
+/** The two places of the diary that show a day's vitamins and supplements, fed the way the diary feeds them. */
+function Both({ entries }: { entries: DiaryEntry[] }) {
+  const targets = computeTargets(ownerProfile, new Date());
+  const day = useDayIntake({ entries, dayKey: back(0), profile: ownerProfile, targets, now: new Date() });
+  if (day === undefined || day === 'unreadable') return null;
+  return <><DayIntake day={day} /><AllNutrients totals={dayTotals(entries, back(0))} targets={targets} intake={day} allergens={[]} /></>;
+}
 const press = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
 
 beforeEach(async () => {
@@ -33,9 +43,9 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('supplements on the diary', () => {
-  const targets = computeTargets(ownerProfile, new Date());
   const show = async (entries: DiaryEntry[] = []) => {
-    render(<DayIntake entries={entries} dayKey={back(0)} profile={ownerProfile} targets={targets} now={new Date()} />);
+    localStorage.setItem(lsKey('allNutrients.open'), '1');
+    render(<Both entries={entries} />);
     await screen.findByTestId('day-intake');
   };
   test('one tap takes the usual dose, and the figure says what came from food and what from it', async () => {
@@ -78,15 +88,15 @@ describe('supplements on the diary', () => {
 });
 
 describe('a dose', () => {
-  const targets = computeTargets(ownerProfile, new Date());
   const show = async (entries: DiaryEntry[] = []) => {
-    render(<DayIntake entries={entries} dayKey={back(0)} profile={ownerProfile} targets={targets} now={new Date()} />);
+    localStorage.setItem(lsKey('allNutrients.open'), '1');
+    render(<Both entries={entries} />);
     await screen.findByTestId('day-intake');
   };
-  test('before anything is eaten, food is unknown and not nothing', async () => {
+  test('before anything is eaten, food has brought nothing yet', async () => {
     await setDose(back(0), supp(), 1);
     await show();
-    expect(screen.getByTestId('intake-zincMg')).toHaveTextContent('food not known + 10 supplements');
+    expect(screen.getByTestId('intake-zincMg')).toHaveTextContent('0 food + 10 supplements');
   });
   test('meant for a fortnight stays so after the supplement is deleted', async () => {
     const d3 = supp({ id: 's3', name: 'D3', amounts: { vitaminDUg: 1250 }, everyDays: 14 });

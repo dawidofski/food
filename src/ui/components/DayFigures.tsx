@@ -4,38 +4,11 @@ import { energySourceSentence } from '@/domain/energySource';
 import { isKnownValue } from '@/domain/nutrients';
 import { directionOf } from '@/domain/targetDirection';
 import type { DayTotals, MealGroup } from '@/domain/totals';
+import { MACRO_BARS, MacroBars } from './AllNutrients';
 import { NUTRIENT_LABEL } from './CoverageNote';
-import type { NutrientKey } from '@/types/nutrients';
 import type { Profile, Targets } from '@/types/profile';
 import DayDial from './DayDial';
-import NutrientBar from './NutrientBar';
 import { reading } from '@/ui/reading';
-
-/** A second tick is drawn only when it sits clearly apart from the main one: at least 5% of the main figure below it. A typed override can land a gram away. */
-const clearOf = (second: number, main: number): boolean => main - second >= main * 0.05;
-
-type SecondMark = { value: number; label: string };
-
-/**
- * `second` is a lower figure drawn on the same bar. Protein's is EFSA's floor beneath the target; added sugars' is WHO's
- * stricter conditional figure beneath the limit. It is left out when it would sit on the main mark.
- */
-const TODAY_BARS: { key: NutrientKey; target: (t: Targets) => number; second?: (t: Targets) => SecondMark | undefined }[] = [
-  { key: 'energyKcal', target: (t) => t.energyKcal },
-  {
-    key: 'proteinG',
-    target: (t) => t.proteinG,
-    second: (t) => (clearOf(t.proteinFloorG, t.proteinG) ? { value: t.proteinFloorG, label: 'EFSA reference intake for adults, 0.83 g per kg' } : undefined),
-  },
-  { key: 'fibreG', target: (t) => t.fibreG },
-  { key: 'sodiumMg', target: (t) => t.sodiumMg },
-  { key: 'satFatG', target: (t) => t.satFatG },
-  {
-    key: 'addedSugarsG',
-    target: (t) => t.addedSugarsG,
-    second: (t) => (clearOf(t.addedSugarsIdealG, t.addedSugarsG) ? { value: t.addedSugarsIdealG, label: "WHO's stricter, conditional advice, 5% of energy" } : undefined),
-  },
-];
 
 /**
  * The footnote that says which of the figures behind the bars are this app's own working figures.
@@ -68,7 +41,6 @@ export function ownTargetsNote(basis: Targets['basis'], isGeneric: boolean): str
 export const PROVENANCE_SUMMARY = 'Where these figures come from';
 
 const OPEN_KEY = 'dayFigures.open';
-const BARS_KEY = 'dayFigures.bars';
 
 /** A fold that remembers whether it was left open. Storage may be blocked; the fold then works for this visit only. */
 function useFold(key: string): [boolean, (e: SyntheticEvent) => void] {
@@ -124,9 +96,9 @@ function Headline({ totals, targets, byMeal }: { totals: DayTotals; targets: Tar
 
 /** The limits already passed, by name, so folding the bars away never hides one. */
 function overLimits(totals: DayTotals, targets: Targets): string[] {
-  return TODAY_BARS.filter(({ key, target }) => {
+  return MACRO_BARS.filter(({ key, target }) => {
     const v = totals.nutrients[key];
-    return directionOf(key) === 'ceiling' && isKnownValue(v) && totals.coverage[key] !== 'unknown' && v > target(targets);
+    return target !== undefined && directionOf(key) === 'ceiling' && isKnownValue(v) && totals.coverage[key] !== 'unknown' && v > target(targets);
   }).map(({ key }) => NUTRIENT_LABEL[key].name.toLowerCase());
 }
 
@@ -149,6 +121,7 @@ export default function DayFigures({
   emptyText,
   byMeal,
   score,
+  all,
 }: {
   totals: DayTotals;
   targets: Targets;
@@ -161,26 +134,12 @@ export default function DayFigures({
   byMeal?: Record<MealGroup, DayTotals>;
   /** The day's score, one line under the protein. */
   score?: ReactNode;
+  /** Every macro, vitamin and mineral, folded away. */
+  all?: ReactNode;
 }) {
-  // Per-viewer convenience only: these never decide whether the sentences or the bars exist, only whether they start open.
+  // Per-viewer convenience only: it never decides whether the sentences exist, only whether they start open.
   const [open, toggle] = useFold(OPEN_KEY);
-  const [barsOpen, toggleBars] = useFold(BARS_KEY);
   const over = overLimits(totals, targets);
-  const bars = TODAY_BARS.map(({ key, target, second }) => {
-    const secondMark = second?.(targets);
-    return (
-      <NutrientBar
-        key={key}
-        nutrient={key}
-        value={totals.nutrients[key]}
-        coverage={totals.coverage[key]}
-        energyCoveredShare={totals.energyCoveredShare[key]}
-        target={target(targets)}
-        {...(secondMark ? { secondMark } : {})}
-      />
-    );
-  });
-
   const provenance = (
     <details data-testid="figures-provenance" open={open}>
       <summary onClick={toggle} className="min-h-11 cursor-pointer py-3 text-sm text-slate-600 dark:text-slate-400">{PROVENANCE_SUMMARY}</summary>
@@ -193,37 +152,25 @@ export default function DayFigures({
           {ownTargetsNote(targets.basis, targets.isGeneric)} WHO advises at least 25 g
           of fibre a day. Protein comes from two sources: EFSA&rsquo;s reference intake of 0.83 g
           per kg of body weight, and for people who exercise, the International Society of Sports Nutrition&rsquo;s range of 1.4 to 2.0 g
-          per kg, within which this app uses the middle, 1.7 g, and the top, 2.0 g, when your goal is to lose weight. The sodium, saturated fat and added sugar limits are WHO&rsquo;s. You can change any
+          per kg, within which this app uses the middle, 1.7 g, and the top, 2.0 g, when your goal is to lose weight or you said you are muscular.
+          Fat is 30% of your energy, inside EFSA&rsquo;s range of 20 to 35%, and carbohydrate is what is then left. The sodium, saturated fat and added sugar limits are WHO&rsquo;s. You can change any
           target in Settings.
         </p>
       </div>
     </details>
   );
-  if (!byMeal) return <div className="space-y-3">{totals.entryCount === 0 ? <p className="text-base">{emptyText}</p> : bars}{provenance}</div>;
+  if (!byMeal) return <div className="space-y-3">{totals.entryCount === 0 ? <p className="text-base">{emptyText}</p> : <MacroBars totals={totals} targets={targets} />}{provenance}</div>;
 
   return (
     <section aria-label="The day so far" className="space-y-3 card">
       <Headline totals={totals} targets={targets} byMeal={byMeal} />
-      {totals.entryCount === 0 ? (
-        <>
-          <p className="text-sm">{emptyText}</p>
-          {provenance}
-        </>
-      ) : (
-        <>
-          {over.length > 0 && (
-            <p data-testid="over-limits" className="rounded-xl bg-amber-100 dark:bg-amber-950 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
-              {`Over the day’s limit: ${over.join(', ')}.`}
-            </p>
-          )}
-          {score}
-          <details data-testid="all-bars" open={barsOpen}>
-            <summary onClick={toggleBars} className="min-h-11 cursor-pointer py-3 text-sm">Fibre, salt, fat and sugar</summary>
-            <div className="space-y-4 pb-1">{bars}</div>
-          </details>
-          {provenance}
-        </>
+      {totals.entryCount === 0 && <p className="text-sm">{emptyText}</p>}
+      {over.length > 0 && (
+        <p data-testid="over-limits" className="rounded-xl bg-amber-100 dark:bg-amber-950 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
+          {`Over the day’s limit: ${over.join(', ')}.`}
+        </p>
       )}
+      <div className="divide-y divide-slate-200 dark:divide-slate-800">{score}{all}{provenance}</div>
     </section>
   );
 }

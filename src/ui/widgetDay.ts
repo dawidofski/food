@@ -5,6 +5,7 @@ import { isKnownValue } from '@/domain/nutrients';
 import { scoreDay } from '@/domain/score';
 import { computeTargets } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS, type DayTotals, type MealGroup } from '@/domain/totals';
+import { loadDayHealth } from '@/state/dayHealth';
 import { askApp, isApp } from '@/state/native';
 import type { DiaryEntry } from '@/types/diary';
 import type { Targets } from '@/types/profile';
@@ -44,14 +45,16 @@ const grams = (t: DayTotals, k: 'proteinG' | 'carbG' | 'fatG'): string => {
   return !isKnownValue(v) || t.coverage[k] === 'unknown' ? '?' : `${fmtAmount(v)}${t.coverage[k] === 'known' ? '' : '+'}`;
 };
 
-function face(entries: DiaryEntry[], day: string, t: Targets): Face {
+function face(entries: DiaryEntry[], day: string, t: Targets, whole?: (food: number | undefined) => { score: number } | undefined): Face {
   const total = dayTotals(entries, day);
   const by = mealTotals(entries, day);
   const energy = reading('energyKcal', total, t.energyKcal);
   const kcal = MEAL_GROUPS.map((meal) => ({ meal, kcal: isKnownValue(by[meal].nutrients.energyKcal) ? by[meal].nutrients.energyKcal! : 0 }));
   const eaten = kcal.reduce((n, p) => n + p.kcal, 0);
   const full = Math.max(t.energyKcal, eaten) || 1;
-  const score = scoreDay(total, entries.filter((e) => dayTotals([e], day).entryCount > 0), t)?.score;
+  // The day's score as the diary gives it, once there is food in it.
+  const food = scoreDay(total, entries.filter((e) => dayTotals([e], day).entryCount > 0), t)?.score;
+  const score = food === undefined ? undefined : whole ? whole(food)?.score : food;
   return {
     main: energy.main,
     word: energy.word,
@@ -70,9 +73,9 @@ function face(entries: DiaryEntry[], day: string, t: Targets): Face {
 export async function widgetDay(now: Date): Promise<WidgetDay> {
   const date = localDayKey(now);
   const { fromISO, toISO } = localDayRange(date);
-  const [entries, profile, reported] = await Promise.all([entriesBetween(fromISO, toISO), getProfile(), loadReportedEnergy(now)]);
+  const [entries, profile, reported, health] = await Promise.all([entriesBetween(fromISO, toISO), getProfile(), loadReportedEnergy(now), loadDayHealth(date)]);
   const targets = computeTargets(profile, now, reported?.kcal);
-  return { v: 1, date, now: face(entries, date, targets), fresh: face([], date, targets) };
+  return { v: 1, date, now: face(entries, date, targets, health.total), fresh: face([], date, targets) };
 }
 
 let latest = 0;

@@ -9,6 +9,8 @@ import { backupNow, backupOnOpen, backupStatus, chooseBackupFile } from '@/state
 import { connectHealth, disconnectHealth, isConnected, readHealth, saidLater } from '@/state/healthApp';
 import { keepInApp } from '@/state/keep';
 import { askApp, isApp } from '@/state/native';
+import { lookForUpdateIfDue } from '@/state/appUpdate';
+import UpdateApp from '@/ui/components/UpdateApp';
 import { widgetDay } from '@/ui/widgetDay';
 import type { ClassificationFlags } from '@/types/nutrients';
 import { ownerProfile } from '../fixtures/profile';
@@ -355,4 +357,59 @@ describe('the widgets', () => {
     fireEvent.click(screen.getByRole('button', { name: /skip/i }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
   }, 20000);
+});
+
+describe('a newer version of the app', () => {
+  const press = async (name: string) => { const b = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(b); }); };
+
+  test('is looked for once a day, offered on the first page, and handed to Android', async () => {
+    await putProfile(ownerProfile);
+    answers['update.check'] = () => 8;
+    let done: (v: string) => void = () => undefined;
+    answers['update.install'] = () => 'asked';
+    render(<App />);
+    expect(await screen.findByText('Version 1.8 is ready')).toBeInTheDocument();
+    await lookForUpdateIfDue();
+    expect(of('update.check')).toHaveLength(1);
+    await lookForUpdateIfDue(new Date(Date.now() + 86_400_000));
+    expect(of('update.check')).toHaveLength(2);
+    // The download, as it goes along.
+    const { FoodDiaryAndroid: h } = w as unknown as { FoodDiaryAndroid: { post: (m: string) => void } };
+    const post = h.post;
+    h.post = (m) => { const r = JSON.parse(m); if (r.what === 'update.install') done = (value) => w.fdNative!({ id: r.id, value }); else post(m); };
+    await press('Update app');
+    say('update', 0.42);
+    expect(screen.getByText('Fetching it, 42%')).toBeInTheDocument();
+    act(() => done('asked'));
+    expect(await screen.findByText(/Android now asks whether to update/)).toBeInTheDocument();
+  });
+
+  test('without leave to install it says where to give it, and the button stays', async () => {
+    localStorage.setItem('fd.update', JSON.stringify({ latest: 8, at: new Date().toISOString() }));
+    answers['update.install'] = () => 'allow';
+    render(<UpdateApp />);
+    await press('Update app');
+    expect(await screen.findByText(/Allow from this source/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update app' })).toBeEnabled();
+  });
+
+  test('none newer, or no connection, is said when asked and is silent on the first page', async () => {
+    answers['update.check'] = () => 7;
+    const { unmount } = render(<UpdateApp />);
+    await press('Look now');
+    expect(await screen.findByText('This is the newest one.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update app' })).toBeNull();
+    answers['update.check'] = () => refuse('AbortError', 'the download page could not be reached');
+    await press('Look now');
+    expect(await screen.findByText(/the download page could not be reached/)).toBeInTheDocument();
+    unmount();
+    const { container } = render(<UpdateApp quiet />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  test('once updated, the news is over', () => {
+    localStorage.setItem('fd.update', JSON.stringify({ latest: 7, at: new Date().toISOString() }));
+    const { container } = render(<UpdateApp quiet />);
+    expect(container).toBeEmptyDOMElement();
+  });
 });

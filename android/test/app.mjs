@@ -1,7 +1,8 @@
 // Drives the real app inside the emulator, the way a person would, and checks what it did.
 // Usage: node android/test/app.mjs <debug apk> <release apk> <folder for pictures>
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { diary, key } from './diary.mjs';
 
 const [debugApk, releaseApk, out] = process.argv.slice(2);
@@ -173,13 +174,13 @@ await check('it asks once about Samsung Health, and reads it', async () => {
   let days = [];
   const row = await until('the figures', async () => { days = await p.run(`$db('healthDays')`); return days.find((d) => d.date === key(1) && d.steps === 8000); })
     .catch((e) => { throw new Error(`${e.message}, only ${JSON.stringify(days)}`); });
-  const want = { steps: 8000, sleepMinutes: 450, distanceM: 2400, avgHr: 110 };
+  const want = { steps: 8000, sleepMinutes: 450, distanceM: 2400, avgHr: 110, lightMinutes: 240, awakeMinutes: 20, deepMinutes: 90, remMinutes: 120, bedAt: 690, wakeAt: 440 };
   for (const [k, v] of Object.entries(want)) if (row[k] !== v) throw new Error(`${k} is ${row[k]}, not ${v}: ${JSON.stringify(row)}`);
   // An hour of energy is not a day's burn.
   if (row.energyBurnedKcal !== undefined) throw new Error('a part of a day was taken as a whole day’s burn');
   const walks = await p.run(`$db('activities')`);
   const walk = walks.find((a) => a.title === 'Evening walk');
-  if (walk?.kcal !== 210 || walk.steps !== 3000) throw new Error(JSON.stringify(walks));
+  if (walk?.kcal !== 210 || walk.steps !== 3000 || walk.maxHr !== 150 || walk.hardMinutes !== 12) throw new Error(JSON.stringify(walks));
   if (walks.find((a) => a.title === 'Unmeasured')?.kcal !== undefined) throw new Error('a guess was passed on as a workout’s energy');
   if (!(await p.run(`JSON.parse(localStorage.getItem('fd.profile')).weightLog`)).some((w) => w.date === key(1) && w.kg === 79.4)) throw new Error('the weight did not arrive');
   return JSON.stringify(row);
@@ -261,7 +262,7 @@ await check('the barcode camera shows a picture', async () => {
 await check('the automatic backup is written where the person chose', async () => {
   await until('the sheet to close', () => p.run(`document.querySelector('[role=dialog]') === null`));
   await p.run(`$press('Settings')`);
-  await p.run(`document.querySelectorAll('details').forEach((d) => { d.open = true; }), true`);
+  await until('the tab', () => p.run(`$press('Backup')`));
   await until('the button', () => p.run(`$press('Choose where to save it')`));
   await tap(/^save$/i);
   await until('the write', () => p.run(`$has('Saved to food-diary-backup')`));
@@ -286,6 +287,49 @@ await check('what is kept outside the database is still there when the app is sw
   await fresh();
   if ((await p.run(`localStorage.getItem('fd.tried')`)) !== 'yes') throw new Error('it was lost');
   await p.run(`localStorage.removeItem('fd.tried'), true`);
+});
+
+await check('Update app fetches a newer version, and Android puts it over this one with the diary still there', async () => {
+  const served = [];
+  // Plays the download page. The "newer" version is this same file, which Android accepts as an update of itself.
+  const site = createServer((q, a) => {
+    served.push(q.url);
+    if (q.url === '/releases/download/android/version.txt') return a.end('99999\n');
+    if (q.url !== '/releases/download/android/food-diary.apk') { a.statusCode = 404; return a.end(); }
+    const file = readFileSync(debugApk);
+    a.setHeader('content-length', file.length);
+    return a.end(file);
+  });
+  await new Promise((ok) => site.listen(8099, ok));
+  try {
+    const entries = (await p.run(`$db('entries')`)).length;
+    const updated = () => /lastUpdateTime=(.*)/.exec(sh(`dumpsys package ${APP}`))?.[1];
+    const before = updated();
+    sh(`appops set ${APP} REQUEST_INSTALL_PACKAGES allow`);
+    await sleep(2000);
+    sh(`am force-stop ${APP}`);
+    open();
+    await fresh();
+    await until('the news on the first page', () => p.run(`$has('Version 1.99999 is ready')`));
+    shot('6-update');
+    await p.run(`$press('Update app')`);
+    await until('the download', () => p.run(`$has('Android now asks whether to update')`), 60);
+    await sleep(1500);
+    shot('6-update-asked');
+    await tap(/^(update|install)$/i, 40);
+    await until('the new version in its place', () => updated() !== before, 90);
+    await sleep(2000);
+    sh('input keyevent HOME');
+    open();
+    await fresh();
+    const now = (await p.run(`$db('entries')`)).length;
+    if (now !== entries) throw new Error(`${now} entries, there were ${entries}`);
+    await p.run(`localStorage.removeItem('fd.update'), true`);
+    return `${served.join(', ')}; ${now} entries before and after`;
+  } finally {
+    site.closeAllConnections();
+    site.close();
+  }
 });
 
 await check('speech answers', async () => {
@@ -327,7 +371,7 @@ for (const name of ['Whole day', 'Slim strip']) {
     open();
     await fresh();
     await p.run(`$press('Settings')`);
-    await p.run(`document.querySelectorAll('details').forEach((d) => { d.open = true; }), true`);
+    await until('the tab', () => p.run(`$press('Display')`));
     await until('the button', () => p.run(`$press('Add ${name} to the home screen')`));
     await sleep(2500);
     shot(`9-offer-${name.replace(' ', '-')}`);
@@ -378,7 +422,7 @@ await sleep(2000);
 shot('12-release');
 await check('it draws a widget', async () => {
   await tap(/^settings$/i);
-  await tap(/^widgets on your home screen$/i, 60, true);
+  await tap(/^display$/i);
   await tap(/^add whole day to the home screen$/i, 60, true);
   await tap(/^add (automatically|to home screen)$/i);
   sh('input keyevent HOME');

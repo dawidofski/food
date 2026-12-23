@@ -16,12 +16,15 @@ function makeSet(type: unknown, n: { weightKg?: unknown; reps?: unknown; distanc
   return out;
 }
 
+/** Hevy's documentation gives every time in UTC. One that arrives without saying so must not be read as this phone's own time. */
+const apiTime = (t: string): Date => new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(t.trim()) ? `${t.trim()}Z` : t);
+
 /** One workout from the API, or null when it has no id or no readable start. */
 export function workoutFromApi(v: unknown): Workout | null {
   if (!isObj(v) || typeof v.id !== 'string' || v.id === '' || typeof v.start_time !== 'string') return null;
-  const start = new Date(v.start_time);
+  const start = apiTime(v.start_time);
   if (!Number.isFinite(start.getTime())) return null;
-  const end = typeof v.end_time === 'string' ? new Date(v.end_time) : null;
+  const end = typeof v.end_time === 'string' ? apiTime(v.end_time) : null;
   return {
     id: `hevy:${v.id}`,
     title: typeof v.title === 'string' && v.title.trim() !== '' ? v.title : 'Workout',
