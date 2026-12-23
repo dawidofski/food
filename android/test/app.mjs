@@ -17,6 +17,14 @@ const logs = () => adb('logcat', '-d', '-s', 'FoodDiary', 'AndroidRuntime', 'Act
 const shot = (name) => writeFileSync(`${out}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }));
 
 const wrong = [];
+/** Starts the log anew, keeping what it said and noticing a crash in it. */
+let kept = '';
+function clearLog() {
+  const said = quiet(() => adb('logcat', '-d'));
+  kept += said;
+  if (/FATAL EXCEPTION/.test(said)) wrong.push('something crashed, see log.txt');
+  adb('logcat', '-c');
+}
 /** Goes on after a failure, so one run shows everything that is wrong. */
 async function check(name, f) {
   try {
@@ -49,6 +57,7 @@ async function page() {
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('the page did not answer')); });
   let n = 0;
   const waiting = new Map();
+  ws.onclose = () => { for (const w of waiting.values()) w({ error: { message: 'the page is gone' } }); waiting.clear(); };
   ws.onmessage = (m) => { const r = JSON.parse(m.data); waiting.get(r.id)?.(r); waiting.delete(r.id); };
   const send = (method, params) => new Promise((ok, no) => {
     const id = ++n;
@@ -64,7 +73,7 @@ async function page() {
   return { run, close: () => ws.close() };
 }
 const HELPERS = `
-  window.$t = (t, sel = 'button, a, label, summary, [role=tab]') => [...document.querySelectorAll(sel)].find((e) => (e.getAttribute('aria-label') ?? e.textContent).trim() === t && e.offsetParent !== null);
+  window.$t = (t, sel = 'button, a, label, summary, [role=tab]') => [...document.querySelectorAll(sel)].find((e) => (e.getAttribute('aria-label') ?? e.textContent).trim() === t && e.getClientRects().length > 0);
   window.$press = (t) => { const e = $t(t); if (!e) throw new Error('no button "' + t + '" in: ' + document.body.innerText.slice(0, 500)); e.click(); return true; };
   window.$has = (t) => document.body.innerText.includes(t);
   window.$db = (store) => new Promise((ok, no) => { const o = indexedDB.open('food-diary'); o.onerror = () => no(o.error); o.onsuccess = () => { const q = o.result.transaction(store).objectStore(store).getAll(); q.onsuccess = () => { o.result.close(); ok(q.result); }; q.onerror = () => no(q.error); }; });
@@ -91,6 +100,7 @@ for (const p of ['READ', 'WRITE']) for (const k of ['STEPS', 'SLEEP', 'WEIGHT', 
 quiet(() => sh(`appwidget grantbind --package ${APP} --user 0`));
 quiet(() => sh('settings put system screen_off_timeout 1800000'));
 quiet(() => sh('settings put secure immersive_mode_confirmations confirmed'));
+quiet(() => sh('logcat -G 16M'));
 adb('logcat', '-c');
 sh(`am start -n ${APP}/.SeedActivity`);
 await check('known figures are in Health Connect', () => until('seeded', () => logs().includes('seeded'), 60));
@@ -136,9 +146,8 @@ await check('the pattern check runs in its own worker', async () => {
   await p.run(`(() => { const W = Worker; window.$workers = []; window.Worker = class extends W { constructor(...a) { super(...a); const s = { url: String(a[0]), answered: false }; $workers.push(s); this.addEventListener('message', () => { s.answered = true; }); } }; return true; })()`);
   await p.run(`$press('Goals and trends')`);
   await until('the views', () => p.run(`$press('Patterns')`));
-  await until('a pattern', () => p.run(`document.querySelectorAll('[data-testid=finding]').length > 0`));
-  const w = await p.run('$workers');
-  if (!w.some((x) => x.answered)) throw new Error(`the worker did not answer: ${JSON.stringify(w)}`);
+  await until('the worker to answer', () => p.run('$workers.some((x) => x.answered)'));
+  await until('a pattern', () => p.run(`document.querySelectorAll('[data-testid=finding]').length > 0`), 10);
   return `${await p.run(`document.querySelectorAll('[data-testid=finding]').length`)} patterns`;
 });
 shot('4-patterns');
@@ -182,7 +191,9 @@ await check('the widget’s button opens adding food, also when the app is open'
 });
 
 await check('the barcode camera shows a picture', async () => {
+  // Taking a permission away also closes the app, a moment later.
   quiet(() => sh(`pm revoke ${APP} android.permission.CAMERA`));
+  await sleep(3000);
   sh(`am force-stop ${APP}`);
   open(`${APP}.SCAN`);
   await fresh();
@@ -216,10 +227,10 @@ await check('speech answers', async () => {
   sh(`pm grant ${APP} android.permission.RECORD_AUDIO`);
   return p.run(`new Promise((ok) => { const id = 9e9; const was = window.fdNative; window.fdNative = (r) => { if (r.id === id || r.event === 'speech') { window.fdNative = was; ok(JSON.stringify(r)); } else was?.(r); }; FoodDiaryAndroid.post(JSON.stringify({ id, what: 'speech.start', data: { lang: 'en-GB' } })); })`);
 });
-await p.run(`FoodDiaryAndroid.post(JSON.stringify({ id: 1e9, what: 'speech.abort', data: null }))`);
+await check('speech is stopped', () => p.run(`FoodDiaryAndroid.post(JSON.stringify({ id: 1e9, what: 'speech.abort', data: null }))`));
 
 await check('a link opens in the browser and never in the app', async () => {
-  adb('logcat', '-c');
+  clearLog();
   await p.run(`(() => { const a = document.createElement('a'); a.href = 'https://example.com/'; a.target = '_blank'; document.body.append(a); a.click(); return true; })()`);
   await until('another app to be asked', () => /START u0 .*android.intent.action.VIEW.*https:\/\/example.com/.test(logs()));
   if (!(await p.run('location.href')).includes('/food/')) throw new Error('the app went to the link itself');
@@ -277,15 +288,17 @@ await check('a new day starts at nothing eaten', async () => {
 // The version people install is the shrunken one.
 quiet(() => adb('uninstall', APP));
 adb('install', '-r', releaseApk);
-adb('logcat', '-c');
+clearLog();
 open();
 await check('the version people install starts and speaks with the page', () => until('the widgets being told', () => /FoodDiary: the widgets were told about/.test(logs()), 60));
 await sleep(3000);
 shot('12-release');
 await check('nothing crashed', () => { if (/FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw new Error('FATAL EXCEPTION'); });
 
+clearLog();
+writeFileSync(`${out}/log.txt`, kept);
 if (wrong.length > 0) {
-  console.log(quiet(() => adb('logcat', '-d')).split('\n').filter((l) => /FoodDiary|AndroidRuntime|chromium|AppWidget/.test(l)).slice(-200).join('\n'));
+  console.log(kept.split('\n').filter((l) => /FoodDiary|AndroidRuntime|chromium|AppWidget/.test(l)).slice(-200).join('\n'));
   console.error(`\n${wrong.length} wrong:\n- ${wrong.join('\n- ')}`);
   process.exit(1);
 }

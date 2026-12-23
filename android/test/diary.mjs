@@ -23,7 +23,8 @@ export function diary() {
   const healthDays = [];
   for (let back = 1; back <= 60; back++) {
     const short = back % 3 === 0;
-    healthDays.push({ date: key(back + 1), sleepMinutes: short ? 330 + (back % 7) * 5 : 450 + (back % 5) * 6, steps: 5000 + (back % 9) * 700 });
+    // The sleep that ended that morning, so a short one comes before a day of eating more.
+    if (back > 1) healthDays.push({ date: key(back), sleepMinutes: short ? 330 + (back % 7) * 5 : 450 + (back % 5) * 6, steps: 5000 + (back % 9) * 700 });
     const more = short ? 1.3 : 1;
     const wave = 1 + (back % 4) * 0.02;
     entries.push(entry(`b${back}`, back, 8, 'breakfast', 'oats', [400 * wave, 20, 55, 10]), entry(`l${back}`, back, 13, 'lunch', 'lentils', [700 * wave, 45, 80, 20]), entry(`d${back}`, back, 20, 'dinner', 'rice and fish', [850 * more * wave, 45, 90, 25 * more]));

@@ -11,17 +11,23 @@ Personal food diary with proactive health warnings.
 
 The repository is public: never commit secrets or personal profile values. `scripts/check-no-secrets.sh` enforces this before every test run.
 
+## The Android app
+
+`android/` is the same app as an installed one, with its files inside it, Health Connect, and two home-screen widgets.
+`.github/workflows/android.yml` builds it, drives it on an Android 14 emulator (`android/test/app.mjs`) and, from `main`,
+publishes it as a release. An update installs only over an app signed with the same key, which is a secret of the repository
+and is not in it. The app and the page in a browser keep separate diaries; a backup file takes one to the other.
+
 ## Where health and workout figures come from
 
-All of these are optional, and everything brought in stays in the browser's own storage.
+All of these are optional, and everything brought in stays on the device, in the app's or the browser's own storage.
 
-- **Health Connect**, through a small Android helper app in `android/`. It reads steps, sleep, walks and workouts, energy,
-  heart rate and body measurements, and opens the diary with them in the part of the address after `#`, which a browser does not send to the server. It is built by
-  `.github/workflows/` and tested on an Android 14 emulator only.
+- **Health Connect**, in the Android app. It reads steps, sleep, walks and workouts, energy, heart rate and body
+  measurements of the last 30 days, and writes nothing there.
 - **Hevy**, with the person's own API key, kept on the device and never in a backup, or from Hevy's CSV export.
 - **Samsung Health's own export file**, read on the device.
-- **Speech**: speaking an entry uses the browser's speech service. In Chrome that sends the recording to Google; the app
-  only receives the words.
+- **Speech**: speaking an entry uses the browser's speech service, or the phone's in the Android app. In Chrome that sends
+  the recording to Google, and the phone's own service may do the same; the app only receives the words.
 
 ## Where the food data comes from
 
