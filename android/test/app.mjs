@@ -114,6 +114,8 @@ async function tap(pattern, seconds = 20, lower = false) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
       if (!b || !words.some((w) => pattern.test(w))) continue;
+      // What is not on the screen yet is listed too, with no size or only an edge.
+      if (+b[4] - b[2] < 60) continue;
       if (!lower) return b.slice(1).map(Number);
       // Not pressed while the page still moves. Low on the screen it may lie under the app's own bar, so there the page
       // is moved up until it moves no further; Android tells of the new place only a while after.
