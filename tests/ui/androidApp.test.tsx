@@ -7,6 +7,7 @@ import { exportAll, importAll } from '@/data/exportImport';
 import { localDayKey } from '@/domain/dayBoundary';
 import { backupNow, backupOnOpen, backupStatus, chooseBackupFile } from '@/state/fileBackup';
 import { connectHealth, disconnectHealth, isConnected, readHealth, saidLater } from '@/state/healthApp';
+import { keepInApp } from '@/state/keep';
 import { askApp, isApp } from '@/state/native';
 import { widgetDay } from '@/ui/widgetDay';
 import type { ClassificationFlags } from '@/types/nutrients';
@@ -46,6 +47,7 @@ beforeEach(async () => {
       });
     },
     dark: () => false, version: () => '1.7', updates: () => 'https://example.com/new',
+    kept: () => '', keepAll: () => undefined, keep: () => undefined, forget: () => undefined,
   };
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); delete w.FoodDiaryAndroid; });
@@ -144,6 +146,49 @@ describe('Samsung Health', () => {
     answers['health.read'] = () => ({ state: 'read', readings: { v: 1, days: 'many' } });
     await expect(connectHealth()).rejects.toThrow();
     expect(await getHealthDay(localDayKey(new Date()))).toBeUndefined();
+  });
+});
+
+describe('settings kept by the app as well', () => {
+  /** The app's own copy, which outlives a web view that was closed before it wrote its own. */
+  let held: Record<string, string> | null;
+  let stop = () => {};
+  const start = () => { stop(); stop = keepInApp(); };
+  beforeEach(() => {
+    held = null;
+    Object.assign(w.FoodDiaryAndroid as object, {
+      kept: () => (held === null ? '' : JSON.stringify(held)),
+      keepAll: (s: string) => { held = JSON.parse(s); },
+      keep: (k: string, v: string) => { held![k] = v; },
+      forget: (k: string) => { delete held![k]; },
+    });
+  });
+  afterEach(() => { stop(); stop = () => {}; });
+
+  test('what the web view lost comes back, and what was removed stays removed', async () => {
+    localStorage.setItem('fd.theme', 'dark');
+    localStorage.setItem('other', '1');
+    start();
+    expect(held).toEqual({ 'fd.theme': 'dark' });
+    await putProfile(ownerProfile);
+    localStorage.removeItem('fd.theme');
+    stop();
+    // The web view closes before it wrote any of that.
+    localStorage.clear();
+    localStorage.setItem('fd.theme', 'dark');
+    localStorage.setItem('other', '1');
+    start();
+    expect(await getProfile()).toEqual(ownerProfile);
+    expect(localStorage.getItem('fd.theme')).toBeNull();
+    expect(localStorage.getItem('other')).toBe('1');
+    localStorage.clear();
+  });
+  test('erasing everything erases the app’s copy too', async () => {
+    start();
+    await putProfile(ownerProfile);
+    expect(Object.keys(held!)).toContain('fd.profile');
+    await erase();
+    expect(held).toEqual({});
   });
 });
 

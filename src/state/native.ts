@@ -12,11 +12,16 @@ type Host = {
   version(): string;
   /** The page where a newer version would be. */
   updates(): string;
+  /** The settings the app holds for the page, as one JSON object, or '' when it was never given any. */
+  kept(): string;
+  keepAll(settings: string): void;
+  keep(key: string, value: string): void;
+  forget(key: string): void;
 };
 type Reply = { id: number; value?: unknown; error?: { name: string; message: string } } | { event: string; value: unknown };
 type HostWindow = Window & { FoodDiaryAndroid?: Host; fdNative?: (r: Reply) => void };
 
-const host = (): Host | undefined => (typeof window === 'undefined' ? undefined : (window as HostWindow).FoodDiaryAndroid);
+export const host = (): Host | undefined => (typeof window === 'undefined' ? undefined : (window as HostWindow).FoodDiaryAndroid);
 
 /** True inside the Android app. */
 export const isApp = (): boolean => host() !== undefined;

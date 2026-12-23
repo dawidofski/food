@@ -1,3 +1,4 @@
+import './state/keep'; // first: it puts settings back that the others read
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';

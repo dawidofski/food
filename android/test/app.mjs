@@ -92,15 +92,18 @@ const HELPERS = `
 
 const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP}/app.fooddiary.MainActivity -a ${action}`);
 /** Presses something in one of Android's own windows, by what is written on it. */
-async function tap(pattern, seconds = 20) {
+/** Presses what says this, wherever it is on the screen; with `lower` it moves the page up until it is seen. */
+async function tap(pattern, seconds = 20, lower = false) {
   const bounds = await until(`${pattern} on the screen`, () => {
     quiet(() => sh('uiautomator dump /sdcard/ui.xml'));
     const xml = quiet(() => sh('cat /sdcard/ui.xml'));
     for (const node of xml.match(/<node [^>]*>/g) ?? []) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
-      if (b && words.some((w) => pattern.test(w))) return b.slice(1).map(Number);
+      // What is cut off by the bottom edge is not pressed: the finger would land on the phone's own bar.
+      if (b && words.some((w) => pattern.test(w)) && (!lower || (+b[4] < 2150 && +b[4] - b[2] > 60))) return b.slice(1).map(Number);
     }
+    if (lower) sh('input swipe 540 1700 540 1100 400');
     return null;
   }, seconds);
   sh(`input tap ${(bounds[0] + bounds[2]) >> 1} ${(bounds[1] + bounds[3]) >> 1}`);
@@ -245,7 +248,7 @@ await check('the automatic backup is written where the person chose', async () =
 await check('what is kept outside the database is still there when the app is swept away at once', async () => {
   await p.run(`localStorage.setItem('fd.tried', 'yes'), true`);
   sh('input keyevent HOME');
-  await sleep(700);
+  await sleep(300);
   sh(`am force-stop ${APP}`);
   open();
   await fresh();
@@ -328,7 +331,7 @@ say(`installed ${install(releaseApk)}`);
 open();
 await check('the version people install starts and speaks with the page', () => until('the widgets being told', () => /FoodDiary: the widgets were told about/.test(logs()), 60));
 await check('it reads Health Connect', async () => {
-  await tap(/^skip for now$/i, 5).catch(async () => { for (let i = 0; i < 3; i++) sh('input swipe 500 1800 500 400 300'); await tap(/^skip for now$/i); });
+  await tap(/^skip for now$/i, 40, true);
   await tap(/^connect$/i);
   await until('the reading', () => /FoodDiary: read \d+ days/.test(logs()));
   return /read \d+ days.*/.exec(logs())[0];
@@ -337,8 +340,8 @@ await sleep(2000);
 shot('12-release');
 await check('it draws a widget', async () => {
   await tap(/^settings$/i);
-  await tap(/^widgets on your home screen$/i);
-  await tap(/^add whole day to the home screen$/i);
+  await tap(/^widgets on your home screen$/i, 40, true);
+  await tap(/^add whole day to the home screen$/i, 40, true);
   await tap(/^add (automatically|to home screen)$/i);
   sh('input keyevent HOME');
   await until('the widget', () => spoken().length > 0);

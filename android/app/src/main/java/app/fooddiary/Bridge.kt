@@ -2,6 +2,7 @@ package app.fooddiary
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -57,6 +58,30 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun updates(): String = BuildConfig.UPDATES_URL
+
+    /**
+     * The page's settings, held a second time (`src/state/keep.ts`): the web view writes its own copy only seconds later.
+     * `apply` is enough here, because Android waits for it when the app leaves the screen.
+     */
+    private val settings = app.getSharedPreferences("page", Context.MODE_PRIVATE)
+
+    /** An empty answer means the page never handed any over. The entry without a name marks that it did. */
+    @JavascriptInterface
+    fun kept(): String = if (settings.contains("")) JSONObject(settings.all - "").toString() else ""
+
+    @JavascriptInterface
+    fun keepAll(all: String) {
+        val given = JSONObject(all)
+        val edit = settings.edit().clear().putString("", "")
+        for (key in given.keys()) edit.putString(key, given.getString(key))
+        edit.apply()
+    }
+
+    @JavascriptInterface
+    fun keep(key: String, value: String) = settings.edit().putString(key, value).apply()
+
+    @JavascriptInterface
+    fun forget(key: String) = settings.edit().remove(key).apply()
 
     /** Tells the page something it did not ask for. `heard` is false when no page was there to hear it. */
     fun say(event: String, value: Any, heard: (Boolean) -> Unit = {}) {
