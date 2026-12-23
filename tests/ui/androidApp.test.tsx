@@ -150,7 +150,7 @@ describe('the backup file', () => {
     expect((await backupNow()).state).not.toBe('written');
     expect((await getFileHandle('autoBackup'))!.lastWrittenAt).toBe(before);
     answers['file.may'] = () => false;
-    expect((await backupStatus()).state).not.toBe('written');
+    expect(await backupStatus()).toMatchObject({ kind: 'blocked' });
   });
 });
 
