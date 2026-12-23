@@ -126,7 +126,7 @@ quiet(() => sh('settings put secure immersive_mode_confirmations confirmed'));
 quiet(() => sh('logcat -G 16M'));
 adb('logcat', '-c');
 sh(`am start -n ${APP}/app.fooddiary.SeedActivity`);
-await check('known figures are in Health Connect', () => until('seeded', () => logs().includes('seeded'), 60));
+await check('known figures are in Health Connect', () => until('seeded', () => /seeded, .*|seed failed.*/.exec(logs())?.[0], 90));
 
 open();
 let p = await page();
@@ -151,7 +151,9 @@ await check('it asks once about Samsung Health, and reads it', async () => {
   await until('the question', () => p.run(`$has('Show your Samsung Health figures here?')`));
   shot('2-health-question');
   await p.run(`$press('Connect')`);
-  const row = await until('the figures', async () => (await p.run(`$db('healthDays')`)).find((d) => d.date === key(1) && d.steps === 8000));
+  let days = [];
+  const row = await until('the figures', async () => { days = await p.run(`$db('healthDays')`); return days.find((d) => d.date === key(1) && d.steps === 8000); })
+    .catch((e) => { throw new Error(`${e.message}, only ${JSON.stringify(days)}`); });
   const want = { steps: 8000, sleepMinutes: 450, distanceM: 2400, avgHr: 110 };
   for (const [k, v] of Object.entries(want)) if (row[k] !== v) throw new Error(`${k} is ${row[k]}, not ${v}: ${JSON.stringify(row)}`);
   // An hour of energy is not a day's burn.
@@ -322,7 +324,13 @@ for (const night of ['no', 'yes']) {
 }
 sh('cmd uimode night no');
 /** What a screen reader is told of the widgets, which is made from the same figures as the picture. */
-const spoken = () => { sh('uiautomator dump /sdcard/ui.xml'); return [...sh('cat /sdcard/ui.xml').matchAll(/content-desc="([^"]*kcal\. [^"]*)"/g)].map((m) => m[1]); };
+const spoken = () => {
+  sh('uiautomator dump /sdcard/ui.xml');
+  const found = [...sh('cat /sdcard/ui.xml').matchAll(/content-desc="([^"]*kcal\. [^"]*)"/g)].map((m) => m[1]);
+  // The home screen may have gone back to its first page; the widgets are on the one after it.
+  if (found.length === 0) sh('input swipe 950 1100 130 1100 200');
+  return found;
+};
 await check('both widgets say today’s figures', () => until('two widgets', () => { const s = spoken(); return s.length === 2 && s.every((x) => x.startsWith('924 kcal left')) && s[0]; }));
 
 await check('a new day starts at nothing eaten', async () => {

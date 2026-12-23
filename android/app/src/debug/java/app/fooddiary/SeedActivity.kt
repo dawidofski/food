@@ -1,6 +1,7 @@
 package app.fooddiary
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.health.connect.client.HealthConnectClient
@@ -12,10 +13,13 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Mass
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -34,7 +38,8 @@ class SeedActivity : ComponentActivity() {
                 fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(zone)
                 fun off(d: LocalDate, h: Int, m: Int = 0) = at(d, h, m).offset
                 val by = Metadata.manualEntry()
-                HealthConnectClient.getOrCreate(this@SeedActivity).insertRecords(
+                val client = HealthConnectClient.getOrCreate(this@SeedActivity)
+                client.insertRecords(
                     listOf(
                         StepsRecord(at(day, 9).toInstant(), off(day, 9), at(day, 10).toInstant(), off(day, 10), 5000, by),
                         StepsRecord(at(day, 17).toInstant(), off(day, 17), at(day, 18).toInstant(), off(day, 18), 3000, by),
@@ -50,7 +55,14 @@ class SeedActivity : ComponentActivity() {
                         WeightRecord(at(day, 20).toInstant(), off(day, 20), Mass.kilograms(79.4), by),
                     ),
                 )
-                Log.i(TAG, "seeded")
+                // Health Connect counts an app it has just met in its totals only after a moment. How long is worth knowing.
+                val began = SystemClock.elapsedRealtime()
+                val whole = AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(day.atStartOfDay(), day.plusDays(1).atStartOfDay()))
+                while (client.aggregate(whole)[StepsRecord.COUNT_TOTAL] != 8000L) {
+                    if (SystemClock.elapsedRealtime() - began > 60_000) throw IllegalStateException("the steps are not in the totals after a minute")
+                    delay(200)
+                }
+                Log.i(TAG, "seeded, and in the totals after ${SystemClock.elapsedRealtime() - began} ms")
             } catch (e: Exception) {
                 Log.e(TAG, "seed failed", e)
             }
