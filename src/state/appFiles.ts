@@ -1,4 +1,8 @@
+import { onEraseEverything } from '@/data/db';
 import { askApp, isApp } from './native';
+
+// Pictures of labels lie in the app's own temporary folder until the next one is taken.
+onEraseEverything(() => { if (isApp()) void askApp('photos.forget').catch(() => undefined); });
 
 /**
  * Files outside the app on Android, picked in the phone's own file window. The app keeps leave to write to a picked file

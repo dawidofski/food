@@ -43,10 +43,8 @@ class Picture(private val context: Context, dark: Boolean) {
     )
     private lateinit var on: Canvas
 
-    fun draw(strip: Boolean, width: Float, height: Float, face: JSONObject?): Bitmap {
-        // Sharp enough for any phone, and small enough that four of them fit in what a home screen accepts.
-        val density = min(context.resources.displayMetrics.density, 3f)
-        val scale = min(width / 352f, height / (if (strip) 84f else 188f)).coerceIn(0.4f, 1.7f)
+    fun draw(strip: Boolean, width: Float, height: Float, density: Float, face: JSONObject?): Bitmap {
+        val scale = scale(strip, width, height)
         val bitmap = Bitmap.createBitmap(max(1, (width * density).toInt()), max(1, (height * density).toInt()), Bitmap.Config.ARGB_8888)
         on = Canvas(bitmap).apply { scale(density * scale, density * scale) }
         val w = width / scale
@@ -224,7 +222,9 @@ class Picture(private val context: Context, dark: Boolean) {
     private fun line(colour: Int, width: Float) = fill(colour).apply { style = Paint.Style.STROKE; strokeWidth = width }
     private fun c(hex: String) = Color.parseColor(hex)
 
-    private companion object {
-        val faces = ConcurrentHashMap<Pair<Int, Int>, Typeface>()
+    companion object {
+        /** How much larger or smaller than the card it was drawn for. */
+        fun scale(strip: Boolean, width: Float, height: Float): Float = min(width / 352f, height / (if (strip) 84f else 188f)).coerceIn(0.4f, 1.7f)
+        private val faces = ConcurrentHashMap<Pair<Int, Int>, Typeface>()
     }
 }

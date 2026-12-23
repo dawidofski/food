@@ -80,6 +80,7 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
             Look.choose(app, data.getString("pref"))
             app.paint(data.getBoolean("dark"))
         }
+        "photos.forget" -> withContext(Dispatchers.IO) { app.photos().deleteRecursively() }.let { }
         "widget.set" -> withContext(Dispatchers.Default) { Widgets.keep(app, data) }
         "widget.pin" -> Widgets.pin(app, data.getString("kind"))
         else -> throw Trouble("NotSupportedError", "this version of the app cannot do that")
@@ -142,6 +143,17 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
 
     private fun writeFile(uri: Uri, text: String) {
         val bytes = text.toByteArray()
+        // Opening it to write empties it, so what is in it now is held until the new text is whole.
+        val before = try { app.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: Exception) { null }
+        try {
+            put(uri, bytes)
+        } catch (e: Exception) {
+            if (before != null && before.isNotEmpty()) try { put(uri, before) } catch (_: Exception) { Log.w(TAG, "the file as it was could not be put back") }
+            throw e
+        }
+    }
+
+    private fun put(uri: Uri, bytes: ByteArray) {
         try {
             val out = app.contentResolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException()
             out.use { it.write(bytes) }

@@ -177,7 +177,7 @@ const reasonOf = (err: unknown): string => {
  * holding the EARLIER of two snapshots while both report success. Sharing the promise makes the second caller
  * wait for the first and report the same outcome, and saves a phone a second full export.
  */
-let inFlight: Promise<BackupState> | null = null;
+let inFlight: { chosenAt: string; done: Promise<BackupState> } | null = null;
 
 /**
  * Overwrites the chosen file with the whole diary, then records the moment that finished.
@@ -188,11 +188,19 @@ let inFlight: Promise<BackupState> | null = null;
  * write or the close — aborts the stream, so the scratch file is not left sitting in the owner's folder either.
  */
 async function writeOnce(row: StoredFileHandle, deps: BackupDeps): Promise<BackupState> {
+  /** Another file may have been chosen, or this one let go, while it was being written. That choice stands. */
+  const note = async (r: StoredFileHandle): Promise<void> => {
+    if ((await deps.getHandle())?.chosenAt === row.chosenAt) await deps.putHandle(r);
+  };
   try {
     // Built BEFORE the file is opened for writing, deliberately: a failure here must not have touched the file.
     const blob = await deps.exportAll();
     if (isAppFile(row.handle)) {
-      await writeAppFile(row.handle, await blob.text());
+      const text = await blob.text();
+      // Written in place, so from here until it is done the last copy is not whole. Noted first, for a phone that
+      // stops the app half-way; without a finished write the next opening tries again.
+      await note({ ...row, lastWrittenAt: undefined, unfinished: true });
+      await writeAppFile(row.handle, text);
     } else {
       const w = await row.handle.createWritable();
       try {
@@ -205,7 +213,7 @@ async function writeOnce(row: StoredFileHandle, deps: BackupDeps): Promise<Backu
     }
     const at = deps.now();
     // Only here, and nowhere else: the bytes are in the file the owner chose.
-    await deps.putHandle({ ...row, lastWrittenAt: at.toISOString() }).catch(() => undefined);
+    await note({ ...row, unfinished: undefined, lastWrittenAt: at.toISOString() }).catch(() => undefined);
     // A completed write is a copy made, which is what the weekly reminder watches for. Recording it here keeps
     // that reminder right without it needing to know this feature exists.
     recordExportOffered(at);
@@ -216,12 +224,16 @@ async function writeOnce(row: StoredFileHandle, deps: BackupDeps): Promise<Backu
 }
 
 function write(row: StoredFileHandle, deps: BackupDeps): Promise<BackupState> {
-  if (inFlight !== null) return inFlight;
-  const p = writeOnce(row, deps).finally(() => {
-    inFlight = null;
-  });
-  inFlight = p;
-  return p;
+  if (inFlight?.chosenAt === row.chosenAt) return inFlight.done;
+  // Closing the phone's file window is coming back to the app, which may have begun a write to the file chosen before.
+  // That one ends first; its outcome is not this file's.
+  const before = inFlight?.done ?? Promise.resolve();
+  const mine = {
+    chosenAt: row.chosenAt,
+    done: before.then(() => writeOnce(row, deps)).finally(() => { if (inFlight === mine) inFlight = null; }),
+  };
+  inFlight = mine;
+  return mine.done;
 }
 
 /**
@@ -303,7 +315,7 @@ export async function stopFileBackup(deps: BackupDeps = defaultBackupDeps): Prom
 export type BackupStatus =
   | { kind: 'unsupported' }
   | { kind: 'off' }
-  | { kind: 'ready'; name: string; lastWrittenAt: Date | null }
+  | { kind: 'ready'; name: string; lastWrittenAt: Date | null; unfinished?: true }
   /** A file is set up, but the browser will ask before the app may write again, so opening it does nothing. */
   | { kind: 'blocked'; name: string; lastWrittenAt: Date | null };
 
@@ -321,6 +333,6 @@ export async function backupStatus(deps: BackupDeps = defaultBackupDeps): Promis
   if (!row) return { kind: 'off' };
   const lastWrittenAt = writtenAt(row);
   return (await mayWrite(row.handle))
-    ? { kind: 'ready', name: row.name, lastWrittenAt }
+    ? { kind: 'ready', name: row.name, lastWrittenAt, ...(row.unfinished ? { unfinished: true as const } : {}) }
     : { kind: 'blocked', name: row.name, lastWrittenAt };
 }

@@ -75,8 +75,17 @@ export async function widgetDay(now: Date): Promise<WidgetDay> {
   return { v: 1, date, now: face(entries, date, targets), fresh: face([], date, targets) };
 }
 
+let latest = 0;
+
 /** Hands today to the widgets. Does nothing in a browser, and a widget that cannot be drawn never disturbs the app. */
 export async function refreshWidgets(now: Date = new Date()): Promise<void> {
   if (!isApp()) return;
-  await askApp('widget.set', await widgetDay(now)).catch(() => undefined);
+  try {
+    const mine = ++latest;
+    const day = await widgetDay(now);
+    // Two changes close together: only what was worked out from the later one is sent.
+    if (mine === latest) await askApp('widget.set', day);
+  } catch {
+    /* they keep what they last showed */
+  }
 }

@@ -8,7 +8,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "app.fooddiary"
-        minSdk = 28
+        minSdk = 29
         targetSdk = 35
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = "1.$versionCode"
@@ -16,7 +16,8 @@ android {
         buildConfigField("String", "UPDATES_URL", "\"${findProperty("updatesUrl") as String? ?: ""}\"")
     }
     // Android only installs an update that is signed with the same key as what it replaces. The key is a secret of the
-    // build machine and is not in this repository; without it a build is signed with a key of the moment, for testing.
+    // build machine and is not in this repository; without it a build is signed with a key of the moment, and is an
+    // app of its own beside the real one, so that nobody keeps a diary in one that can never be updated.
     val keys = System.getenv("SIGNING_STORE")?.takeIf { it.isNotEmpty() }
     signingConfigs {
         if (keys != null) create("own") {
@@ -26,9 +27,16 @@ android {
             keyPassword = System.getenv("SIGNING_PASSWORD")
         }
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; resValues = true }
+    fun com.android.build.api.dsl.ApplicationBuildType.called(test: Boolean) {
+        if (test) applicationIdSuffix = ".test"
+        resValue("string", "app_id", if (test) "app.fooddiary.test" else "app.fooddiary")
+        resValue("string", "app_name", if (test) "Food Diary test" else "Food Diary")
+    }
     buildTypes {
+        debug { called(test = true) }
         release {
+            called(test = keys == null)
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (keys == null) "debug" else "own")

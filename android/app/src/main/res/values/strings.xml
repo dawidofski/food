@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Food Diary</string>
     <string name="why">Food Diary reads your steps, sleep, walks and workouts, energy, heart rate and body measurements from Health Connect for the last 30 days, and shows them beside what you eat.\n\nThey are kept in the app, on this phone, and are not sent anywhere. The app changes nothing in Health Connect.</string>
     <string name="log">Add food</string>
     <string name="scan">Scan a barcode</string>

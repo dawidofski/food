@@ -19,8 +19,8 @@ class WidgetsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        host = AppWidgetHost(this, 1)
-        host.deleteHost()
+        // A host of its own each time: the last page may still be letting go of its widgets.
+        host = AppWidgetHost(this, (System.currentTimeMillis() / 1000).toInt())
         val d = resources.displayMetrics.density
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

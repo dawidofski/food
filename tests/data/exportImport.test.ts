@@ -327,13 +327,13 @@ describe('daily health data in a backup', () => {
     expect(second).not.toHaveProperty('sleepScore');
   });
 
-  test('replace mode clears health days that are not in the file, and merge keeps the local day over the file', async () => {
+  test('replace mode clears health days that are not in the file, and merge keeps the local figures over the file\'s', async () => {
     await seedEverything();
     const blob = await exportAll();
     await putHealthDay({ date: '2026-11-12', steps: 500 }); // only local
     await putHealthDay({ date: '2026-11-10', steps: 1 }); // differs from the file
     const merged = await importAll(file(blob), 'merge');
-    expect(merged).toEqual({ added: 0, skipped: 9 }); // both file days exist locally, so nothing is added
+    expect(merged).toEqual({ added: 1, skipped: 8 }); // both file days exist here; one lacked the file's sleep score
     expect((await getHealthDay('2026-11-10'))?.steps).toBe(1);
     expect(await getHealthDay('2026-11-12')).toBeDefined();
     await importAll(file(blob), 'replace');

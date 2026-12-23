@@ -5,11 +5,22 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { diary, key } from './diary.mjs';
 
 const [debugApk, releaseApk, out] = process.argv.slice(2);
-const APP = 'app.fooddiary';
+let APP = '';
 mkdirSync(out, { recursive: true });
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64 << 20 }).replaceAll('\r', '');
 const sh = (cmd) => adb('shell', cmd);
+/** Installs it in place of any other, and says under which name: the builds for testing carry one of their own. */
+function install(apk) {
+  const names = () => sh('pm list packages app.fooddiary').split('\n').filter(Boolean).map((l) => l.replace('package:', '').trim());
+  for (const n of names()) adb('uninstall', n);
+  adb('install', '-r', apk);
+  APP = names()[0];
+  const kinds = ['STEPS', 'SLEEP', 'WEIGHT', 'EXERCISE', 'DISTANCE', 'FLOORS_CLIMBED', 'ACTIVE_CALORIES_BURNED', 'TOTAL_CALORIES_BURNED', 'HEART_RATE', 'RESTING_HEART_RATE', 'HEART_RATE_VARIABILITY', 'BLOOD_PRESSURE', 'OXYGEN_SATURATION', 'VO2_MAX', 'BODY_FAT'];
+  const may = sh(`dumpsys package ${APP}`);
+  for (const p of ['READ', 'WRITE']) for (const k of kinds) if (may.includes(`android.permission.health.${p}_${k}`)) sh(`pm grant ${APP} android.permission.health.${p}_${k}`);
+  return APP;
+}
 const quiet = (f) => { try { return f(); } catch { return ''; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (s) => console.log(`${new Date().toISOString().slice(11, 19)} ${s}`);
@@ -50,7 +61,7 @@ async function until(what, f, seconds = 30) {
 /** Speaks to the page through the web view's own debugging door, which only the test build opens. */
 async function page() {
   const pid = await until('the app running', () => quiet(() => sh(`pidof ${APP}`)).trim());
-  quiet(() => adb('forward', '--remove', 'tcp:9222'));
+  quiet(() => adb('forward', '--remove-all'));
   adb('forward', 'tcp:9222', `localabstract:webview_devtools_remote_${pid}`);
   const target = await until('the page', async () => (await (await fetch('http://127.0.0.1:9222/json')).json()).find((t) => t.url.includes('/food/')), 60);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -79,7 +90,7 @@ const HELPERS = `
   window.$db = (store) => new Promise((ok, no) => { const o = indexedDB.open('food-diary'); o.onerror = () => no(o.error); o.onsuccess = () => { const q = o.result.transaction(store).objectStore(store).getAll(); q.onsuccess = () => { o.result.close(); ok(q.result); }; q.onerror = () => no(q.error); }; });
   true`;
 
-const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP}/.MainActivity -a ${action}`);
+const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP}/app.fooddiary.MainActivity -a ${action}`);
 /** Presses something in one of Android's own windows, by what is written on it. */
 async function tap(pattern, seconds = 20) {
   const bounds = await until(`${pattern} on the screen`, () => {
@@ -95,14 +106,13 @@ async function tap(pattern, seconds = 20) {
   sh(`input tap ${(bounds[0] + bounds[2]) >> 1} ${(bounds[1] + bounds[3]) >> 1}`);
 }
 
-adb('install', '-r', debugApk);
-for (const p of ['READ', 'WRITE']) for (const k of ['STEPS', 'SLEEP', 'WEIGHT', 'EXERCISE', 'DISTANCE', 'FLOORS_CLIMBED', 'ACTIVE_CALORIES_BURNED', 'TOTAL_CALORIES_BURNED', 'HEART_RATE', 'RESTING_HEART_RATE', 'HEART_RATE_VARIABILITY', 'BLOOD_PRESSURE', 'OXYGEN_SATURATION', 'VO2_MAX', 'BODY_FAT']) quiet(() => sh(`pm grant ${APP} android.permission.health.${p}_${k}`));
+say(`installed ${install(debugApk)}`);
 quiet(() => sh(`appwidget grantbind --package ${APP} --user 0`));
 quiet(() => sh('settings put system screen_off_timeout 1800000'));
 quiet(() => sh('settings put secure immersive_mode_confirmations confirmed'));
 quiet(() => sh('logcat -G 16M'));
 adb('logcat', '-c');
-sh(`am start -n ${APP}/.SeedActivity`);
+sh(`am start -n ${APP}/app.fooddiary.SeedActivity`);
 await check('known figures are in Health Connect', () => until('seeded', () => logs().includes('seeded'), 60));
 
 open();
@@ -170,6 +180,14 @@ await check('back closes the sheet first and then leaves the app where it was', 
   if ((await p.run('window.$same')) !== 1) throw new Error('the page was opened anew');
 });
 
+await check('back closes an opened food', async () => {
+  await p.run(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('lentils with rice')).click()`);
+  await until('the food', () => p.run(`$has('Back to the diary')`));
+  sh('input keyevent BACK');
+  await until('the diary', () => p.run(`!$has('Back to the diary') && $has('kcal left')`));
+  if (!sh('dumpsys activity activities').match(/topResumedActivity.*fooddiary/)) throw new Error('the app was left as well');
+});
+
 await check('food logged here is in the widgets at once', async () => {
   await p.run(`$press('Log what you ate')`);
   await until('the box', () => p.run(`document.querySelector('#entry-text') !== null`));
@@ -184,7 +202,7 @@ await check('food logged here is in the widgets at once', async () => {
 });
 
 await check('the widget’s button opens adding food, also when the app is open', async () => {
-  open(`${APP}.LOG`);
+  open('app.fooddiary.LOG');
   await until('the sheet', () => p.run(`document.querySelector('[role=dialog]') !== null`));
   await p.run('history.back()');
   await until('the sheet to close', () => p.run(`document.querySelector('[role=dialog]') === null`));
@@ -195,12 +213,13 @@ await check('the barcode camera shows a picture', async () => {
   quiet(() => sh(`pm revoke ${APP} android.permission.CAMERA`));
   await sleep(3000);
   sh(`am force-stop ${APP}`);
-  open(`${APP}.SCAN`);
+  open('app.fooddiary.SCAN');
   await fresh();
   await tap(/while using the app/i);
   const size = await until('the camera', () => p.run(`(() => { const v = document.querySelector('video'); return v && v.videoWidth > 0 && v.currentTime > 0 ? v.videoWidth + ' by ' + v.videoHeight : ''; })()`), 40);
   shot('6-camera');
   await p.run('history.back()');
+  await until('the question', () => p.run(`$press('Discard it')`));
   return size;
 });
 
@@ -221,6 +240,17 @@ await check('the automatic backup is written where the person chose', async () =
   await fresh();
   await until('the daily write', async () => (await p.run(`$db('fileHandles')`))[0].lastWrittenAt > '2021', 20);
   return `${file.entries.length} entries in the file, and written again on opening`;
+});
+
+await check('what is kept outside the database is still there when the app is swept away at once', async () => {
+  await p.run(`localStorage.setItem('fd.tried', 'yes'), true`);
+  sh('input keyevent HOME');
+  await sleep(700);
+  sh(`am force-stop ${APP}`);
+  open();
+  await fresh();
+  if ((await p.run(`localStorage.getItem('fd.tried')`)) !== 'yes') throw new Error('it was lost');
+  await p.run(`localStorage.removeItem('fd.tried'), true`);
 });
 
 await check('speech answers', async () => {
@@ -244,7 +274,7 @@ for (const night of ['no', 'yes']) {
   await check(`the widgets are drawn, night ${night}`, async () => {
     sh(`cmd uimode night ${night}`);
     await sleep(1500);
-    sh(`am start -W -n ${APP}/.WidgetsActivity`);
+    sh(`am start -W -n ${APP}/app.fooddiary.WidgetsActivity`);
     await sleep(4000);
     shot(`7-widgets-night-${night}`);
     if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
@@ -270,9 +300,16 @@ for (const name of ['Whole day', 'Slim strip']) {
     await sleep(2500);
   });
 }
-sh('input keyevent HOME');
-await sleep(2500);
-shot('10-home');
+for (const night of ['no', 'yes']) {
+  sh(`cmd uimode night ${night}`);
+  sh('input keyevent HOME');
+  await sleep(3000);
+  shot(`10-home-night-${night}`);
+}
+sh('cmd uimode night no');
+/** What a screen reader is told of the widgets, which is made from the same figures as the picture. */
+const spoken = () => { sh('uiautomator dump /sdcard/ui.xml'); return [...sh('cat /sdcard/ui.xml').matchAll(/content-desc="([^"]*kcal\. [^"]*)"/g)].map((m) => m[1]); };
+await check('both widgets say today’s figures', () => until('two widgets', () => { const s = spoken(); return s.length === 2 && s.every((x) => x.startsWith('924 kcal left')) && s[0]; }));
 
 await check('a new day starts at nothing eaten', async () => {
   quiet(() => adb('root'));
@@ -280,19 +317,34 @@ await check('a new day starts at nothing eaten', async () => {
   adb('wait-for-device');
   sh('settings put global auto_time 0');
   sh(`date -s "@$(($(date +%s) + 86400))"`);
-  sh(`am broadcast -a android.intent.action.TIME_SET -n ${APP}/.widget.NewDay`);
-  await sleep(3000);
+  // Android tells the app that the clock was changed, as it does when a phone is set by hand.
+  await until('two empty days', () => { const s = spoken(); return s.length === 2 && s.every((x) => x.startsWith('2,200 kcal left, 0 of')); }, 40);
   shot('11-next-day');
 });
 
 // The version people install is the shrunken one.
-quiet(() => adb('uninstall', APP));
-adb('install', '-r', releaseApk);
 clearLog();
+say(`installed ${install(releaseApk)}`);
 open();
 await check('the version people install starts and speaks with the page', () => until('the widgets being told', () => /FoodDiary: the widgets were told about/.test(logs()), 60));
-await sleep(3000);
+await check('it reads Health Connect', async () => {
+  await tap(/^skip for now$/i, 5).catch(async () => { for (let i = 0; i < 3; i++) sh('input swipe 500 1800 500 400 300'); await tap(/^skip for now$/i); });
+  await tap(/^connect$/i);
+  await until('the reading', () => /FoodDiary: read \d+ days/.test(logs()));
+  return /read \d+ days.*/.exec(logs())[0];
+});
+await sleep(2000);
 shot('12-release');
+await check('it draws a widget', async () => {
+  await tap(/^settings$/i);
+  await tap(/^widgets on your home screen$/i);
+  await tap(/^add whole day to the home screen$/i);
+  await tap(/^add (automatically|to home screen)$/i);
+  sh('input keyevent HOME');
+  await until('the widget', () => spoken().length > 0);
+  shot('13-release-widget');
+  if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
+});
 await check('nothing crashed', () => { if (/FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw new Error('FATAL EXCEPTION'); });
 
 clearLog();

@@ -2,11 +2,11 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from '@/App';
-import { addEntry, allEntriesIncludingTombstones, eraseEverything, getFileHandle, getHealthDay, getProfile, putProfile } from '@/data/db';
-import { exportAll } from '@/data/exportImport';
+import { eraseEverything as erase, addEntry, allEntriesIncludingTombstones, deleteEntry, eraseEverything, getFileHandle, getHealthDay, getProfile, putFileHandle, putHealthDay, putProfile } from '@/data/db';
+import { exportAll, importAll } from '@/data/exportImport';
 import { localDayKey } from '@/domain/dayBoundary';
-import { backupNow, backupStatus, chooseBackupFile } from '@/state/fileBackup';
-import { connectHealth, isConnected, readHealth } from '@/state/healthApp';
+import { backupNow, backupOnOpen, backupStatus, chooseBackupFile } from '@/state/fileBackup';
+import { connectHealth, disconnectHealth, isConnected, readHealth, saidLater } from '@/state/healthApp';
 import { askApp, isApp } from '@/state/native';
 import { widgetDay } from '@/ui/widgetDay';
 import type { ClassificationFlags } from '@/types/nutrients';
@@ -117,6 +117,29 @@ describe('Samsung Health', () => {
     expect(await readHealth(true)).toMatchObject({ state: 'stored', empty: false });
     expect(of('health.read')).toHaveLength(2);
   });
+  test('an answer that arrives after an erase, or after stopping, is thrown away', async () => {
+    for (const stop of [erase, async () => disconnectHealth()]) {
+      await putProfile(ownerProfile);
+      await connectHealth();
+      await erase();
+      localStorage.setItem('fd.healthLink.paired', 'android-app');
+      let answer: () => void = () => undefined;
+      const { FoodDiaryAndroid: h } = w as unknown as { FoodDiaryAndroid: { post: (m: string) => void } };
+      const post = h.post;
+      h.post = (m) => { if (JSON.parse(m).what === 'health.read') answer = () => post(m); else post(m); };
+      const reading = readHealth(true);
+      await stop();
+      answer();
+      expect(await reading).toEqual({ state: 'skipped' });
+      h.post = post;
+      expect(await getHealthDay(localDayKey(new Date()))).toBeUndefined();
+      expect(localStorage.getItem('fd.healthLink.last')).toBeNull();
+    }
+  });
+  test('stopping is an answer: the question does not come back', () => {
+    disconnectHealth();
+    expect(saidLater()).toBe(true);
+  });
   test('readings it cannot understand change nothing', async () => {
     answers['health.read'] = () => ({ state: 'read', readings: { v: 1, days: 'many' } });
     await expect(connectHealth()).rejects.toThrow();
@@ -143,15 +166,92 @@ describe('the backup file', () => {
     expect(await chooseBackupFile()).toBeUndefined();
     expect(await getFileHandle('autoBackup')).toBeUndefined();
   });
+  test('a write that was cut short is said, and is tried again', async () => {
+    await chooseBackupFile();
+    answers['file.write'] = () => refuse('OperationError', 'the write did not finish');
+    expect(await backupNow()).toMatchObject({ state: 'failed' });
+    expect(await backupStatus()).toMatchObject({ kind: 'ready', unfinished: true, lastWrittenAt: null });
+    answers['file.write'] = () => null;
+    expect(await backupOnOpen()).toMatchObject({ state: 'written' });
+    expect(await backupStatus()).not.toHaveProperty('unfinished');
+  });
+  test('coming back to an app that stayed open saves when a day has passed', async () => {
+    await chooseBackupFile();
+    await putFileHandle({ ...(await getFileHandle('autoBackup'))!, lastWrittenAt: '2026-01-01T00:00:00.000Z' });
+    render(<App />);
+    await screen.findByRole('button', { name: 'Diary' }, { timeout: 8000 });
+    await waitFor(() => expect(of('file.write')).toHaveLength(2));
+    await waitFor(async () => expect((await getFileHandle('autoBackup'))!.lastWrittenAt! > '2026-02').toBe(true));
+    await putFileHandle({ ...(await getFileHandle('autoBackup'))!, lastWrittenAt: '2026-01-01T00:00:00.000Z' });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(of('file.write')).toHaveLength(3));
+  }, 20000);
+  test('choosing another file while the old one is being written keeps the new one', async () => {
+    await chooseBackupFile();
+    let finish: () => void = () => undefined;
+    const wait = new Promise<void>((r) => { finish = r; });
+    const { FoodDiaryAndroid: h } = w as unknown as { FoodDiaryAndroid: { post: (m: string) => void } };
+    const post = h.post;
+    h.post = (m) => { const r = JSON.parse(m); if (r.what === 'file.write' && r.data.uri.endsWith('/1')) void wait.then(() => post(m)); else post(m); };
+    const old = backupNow();
+    answers['file.pick'] = () => ({ uri: 'content://files/2', name: 'new.json' });
+    const chosen = chooseBackupFile(new Date(Date.now() + 1000));
+    await new Promise((r) => setTimeout(r, 50));
+    finish();
+    await old;
+    expect(await chosen).toMatchObject({ state: 'written', name: 'new.json' });
+    expect(await getFileHandle('autoBackup')).toMatchObject({ name: 'new.json', lastWrittenAt: expect.any(String) });
+    expect(of('file.write').at(-1)!.data.uri).toBe('content://files/2');
+  });
   test('a file that is gone is said, and never counted as saved', async () => {
     await chooseBackupFile();
     const before = (await getFileHandle('autoBackup'))!.lastWrittenAt;
     answers['file.write'] = () => refuse('NotFoundError', 'that file is not there any more');
-    expect((await backupNow()).state).not.toBe('written');
-    expect((await getFileHandle('autoBackup'))!.lastWrittenAt).toBe(before);
+    expect(before).toBeDefined();
+    expect(await backupNow()).toMatchObject({ state: 'failed', reason: expect.stringMatching(/not there|moved|deleted|gone|found/) });
+    expect((await getFileHandle('autoBackup'))!.lastWrittenAt).toBeUndefined();
     answers['file.may'] = () => false;
     expect(await backupStatus()).toMatchObject({ kind: 'blocked' });
   });
+});
+
+describe('bringing a diary into an app that is already in use', () => {
+  test('joins the health days, the weigh-ins and the allergens, and this phone wins where both have one', async () => {
+    await putProfile({ ...ownerProfile, weightLog: [{ date: '2026-01-01', kg: 80 }], flaggedAllergens: ['peanuts'], goal: { kind: 'lose' } });
+    await putHealthDay({ date: '2026-12-01', sleepScore: 81, steps: 100 });
+    const file = new File([await (await exportAll()).text()], 'b.json');
+    await erase();
+    const { goal: _goal, ...noGoal } = { ...ownerProfile, goal: undefined };
+    await putProfile({ ...noGoal, weightLog: [{ date: '2026-12-01', kg: 78 }], flaggedAllergens: ['milk'] });
+    localStorage.setItem('fd.healthLink.paired', 'android-app');
+    answers['health.read'] = () => ({ state: 'read', readings: { ...readings(), days: [{ date: '2026-12-01', steps: 9000, avgHr: 60 }] } });
+    await readHealth(true);
+    expect((await importAll(file, 'merge')).added).toBe(1);
+    expect(await getHealthDay('2026-12-01')).toMatchObject({ sleepScore: 81, avgHr: 60 });
+    expect(await getProfile()).toMatchObject({ weightLog: [{ date: '2026-01-01', kg: 80 }, { date: '2026-12-01', kg: 78 }], goal: { kind: 'lose' } });
+    expect((await getProfile())!.flaggedAllergens.sort()).toEqual(['milk', 'peanuts']);
+  });
+  test('when a copy was last made, and "Not now", stay with the phone they are about', async () => {
+    disconnectHealth();
+    localStorage.setItem('fd.lastExportAt', '2026-12-01T00:00:00.000Z');
+    const { settings } = JSON.parse(await (await exportAll()).text());
+    expect(Object.keys(settings)).not.toEqual(expect.arrayContaining(['fd.lastExportAt']));
+    expect(Object.keys(settings)).not.toEqual(expect.arrayContaining(['fd.healthApp.later']));
+  });
+});
+
+describe('the phone’s back button', () => {
+  test('closes an opened entry, and leaves the app only when nothing is open', async () => {
+    await putProfile(ownerProfile);
+    await addEntry(eaten('porridge', 300, { meal: 'breakfast' }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /^porridge/ }, { timeout: 8000 }));
+    await screen.findByText('Back to the diary');
+    const back = () => { let did = false; act(() => { did = (w as unknown as { fdBack: () => boolean }).fdBack(); }); return did; };
+    expect(back()).toBe(true);
+    expect(screen.queryByText('Back to the diary')).toBeNull();
+    expect(back()).toBe(false);
+  }, 20000);
 });
 
 describe('the widgets', () => {
@@ -184,6 +284,30 @@ describe('the widgets', () => {
     await screen.findByRole('button', { name: 'Diary' }, { timeout: 8000 });
     await waitFor(() => expect(of('widget.set').length).toBeGreaterThan(0));
     say('do', 'log');
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    // Asked again with nothing typed it starts over; with something typed it leaves that alone.
+    fireEvent.change(document.querySelector('#entry-text')!, { target: { value: '2 eggs' } });
+    say('do', 'log');
+    expect(document.querySelector<HTMLTextAreaElement>('#entry-text')!.value).toBe('2 eggs');
+  }, 20000);
+  test('follow a deleted entry', async () => {
+    await addEntry(eaten('oats', 300));
+    render(<App />);
+    await screen.findByRole('button', { name: 'Diary' }, { timeout: 8000 });
+    await waitFor(() => expect(of('widget.set').at(-1)?.data.now.parts).toHaveLength(1));
+    await deleteEntry('oats');
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    await waitFor(() => expect(of('widget.set').at(-1)?.data.now.parts).toHaveLength(0));
+  }, 20000);
+  test('a tap before the first questions are answered is kept until they are', async () => {
+    await erase();
+    render(<App />);
+    await screen.findByText('Do you already have a diary?');
+    say('do', 'log');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /skip/i }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
   }, 20000);
 });

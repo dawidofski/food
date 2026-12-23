@@ -22,16 +22,19 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
   const [busy, setBusy] = useState(false);
   /**
    * Read at render rather than held in state, so the line is never stale: an export writes it, an erase removes
-   * it, and an import can bring one in. Each of those re-renders this section and the next read tells the truth.
+   * it. Each of those re-renders this section and the next read tells the truth.
    */
   const lastExport = getLastExportAt();
 
   const doExport = async () => {
+    setBusy(true);
     try {
       const made = await downloadBackup();
       setMessage(made ? { kind: 'ok', text: isApp() ? 'Backup file saved where you chose.' : 'Backup file created. Keep it somewhere outside this browser.' } : null);
     } catch (err) {
       setMessage({ kind: 'error', text: `The backup could not be created: ${err instanceof Error ? err.message : 'unknown error'}.` });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -65,7 +68,7 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
         Export a file now and then and keep it elsewhere. The file holds your diary (including deleted and corrected entries), your own foods, batches, saved meals, your
         daily health figures, your workouts and walks, your supplements and what you took, your profile and your settings. It does not include your DeepSeek or Hevy key.
       </p>
-      <button type="button" onClick={() => void doExport()} className={btn}>Export everything</button>
+      <button type="button" disabled={busy} onClick={() => void doExport()} className={`${btn} disabled:opacity-50`}>Export everything</button>
       <p data-testid="last-copy" className="text-sm text-slate-700 dark:text-slate-300">
         {lastExport === null
           ? isApp() ? 'No copy has been made from this app yet. ' : 'No copy has been made from this browser yet. '
@@ -102,7 +105,7 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
           </label>
           <p className="text-sm">
             {mode === 'merge'
-              ? 'Merge adds what is missing here and leaves everything already on this device exactly as it is.'
+              ? 'Merge adds what is missing here. What is already on this device stays, except that a health figure typed by hand in the file replaces one that was only read here.'
               : 'Replace replaces everything on this device with the contents of the file.'}
           </p>
         </fieldset>

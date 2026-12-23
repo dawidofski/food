@@ -6,6 +6,8 @@ import { API_KEY_LS } from '@/state/aiSettings';
 import { readCheckIns } from '@/state/checkIns';
 import { readExperiments } from '@/state/experiments';
 import { mergeRewards } from '@/state/rewards';
+import { LAST_EXPORT_KEY, NUDGE_DISMISSED_KEY } from '@/state/backupReminder';
+import { HEALTH_LATER_LS } from '@/state/healthApp';
 import { HEALTH_LINK_LS } from '@/state/healthLink';
 import { HEVY_KEY_LS, HEVY_STATE_LS, forgetHevySync } from '@/state/hevyKey';
 import { MEAL_SLOTS, type Batch, type CustomFood, type DiaryEntry } from '@/types/diary';
@@ -60,8 +62,8 @@ type ExportFile = {
 const PROFILE_LS = lsKey('profile');
 /** Never exported, never imported. */
 const EXCLUDED_LS = new Set([PROFILE_LS, API_KEY_LS, HEVY_KEY_LS]);
-/** Facts about this phone, such as which helper it is connected to. Not exported; passed over if a file has them. */
-const DEVICE_LS = new Set([...HEALTH_LINK_LS, ...HEVY_STATE_LS]);
+/** Facts about this phone, such as which helper it is connected to and when a copy was last made from it. Not exported; passed over if a file has them. */
+const DEVICE_LS = new Set([...HEALTH_LINK_LS, ...HEVY_STATE_LS, HEALTH_LATER_LS, LAST_EXPORT_KEY, NUDGE_DISMISSED_KEY]);
 
 function readSettings(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -469,6 +471,19 @@ function lsRestore(snap: Map<string, string>): void {
   for (const [k, v] of snap) localStorage.setItem(k, v);
 }
 
+/** What this phone's profile says stays. Weigh-ins on other days, allergens and conditions are added, and what was never filled in here is filled in. */
+function joinProfiles(mine: Profile, theirs: Profile): Profile {
+  const all = <T>(a: T[], b: T[]): T[] => [...new Set([...a, ...b])];
+  const weighed = new Set(mine.weightLog.map((w) => w.date));
+  return {
+    ...theirs,
+    ...mine,
+    weightLog: [...mine.weightLog, ...theirs.weightLog.filter((w) => !weighed.has(w.date))].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    flaggedAllergens: all(mine.flaggedAllergens, theirs.flaggedAllergens),
+    conditions: all(mine.conditions, theirs.conditions),
+  };
+}
+
 /** Settings that are really records, where a merge adds the file's to this phone's. Where both have one, this phone's stays. */
 const MERGED: Record<string, (mine: string, theirs: string) => string> = {
   [lsKey('checkIns')]: (mine, theirs) => {
@@ -483,8 +498,8 @@ const MERGED: Record<string, (mine: string, theirs: string) => string> = {
 };
 
 /**
- * Validates the whole file, then writes. `merge` adds what is missing and keeps every local row, the
- * local profile and local settings, except that check-ins, experiments and rewards are records and are added together; `replace` makes the store match the file. Counts cover entries,
+ * Validates the whole file, then writes. `merge` adds what is missing and keeps every local row, what the local profile
+ * says and local settings; health days, the profile, check-ins, experiments and rewards are joined with the file's; `replace` makes the store match the file. Counts cover entries,
  * custom foods, batches, health days, saved meals, workouts, activities, supplements and doses together. Throws, having changed nothing, if the file is not valid or a
  * store refuses the write.
  */
@@ -502,7 +517,10 @@ export async function importAll(file: File, mode: 'merge' | 'replace'): Promise<
         if (k === PROFILE_LS ? parsed.profile === null : !(k in parsed.settings)) localStorage.removeItem(k);
       }
     } else {
-      if (parsed.profile && !before.has(PROFILE_LS)) localStorage.setItem(PROFILE_LS, JSON.stringify(parsed.profile));
+      if (parsed.profile) {
+        const mine = await getProfile();
+        localStorage.setItem(PROFILE_LS, JSON.stringify(mine ? joinProfiles(mine, parsed.profile) : parsed.profile));
+      }
       for (const [k, v] of Object.entries(parsed.settings)) {
         const mine = before.get(k);
         if (mine === undefined) localStorage.setItem(k, v);

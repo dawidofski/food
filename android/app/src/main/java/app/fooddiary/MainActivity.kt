@@ -10,6 +10,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -50,6 +52,9 @@ const val TAG = "FoodDiary"
 private const val HOST = WebViewAssetLoader.DEFAULT_DOMAIN
 private const val HOME = "https://$HOST/food/"
 
+/** When the page was closed by the system, to tell once from again and again. */
+private val crashes = mutableListOf<Long>()
+
 /** Opens straight on adding food, or on the barcode camera. */
 const val LOG_FOOD = "app.fooddiary.LOG"
 const val SCAN = "app.fooddiary.SCAN"
@@ -64,14 +69,18 @@ class MainActivity : ComponentActivity() {
     private val permissions = Asking(this, ActivityResultContracts.RequestMultiplePermissions())
     private val takePicture = Asking(this, ActivityResultContracts.TakePicture())
     private val open = Asking(this, ActivityResultContracts.StartActivityForResult())
-    val create = Asking(this, ActivityResultContracts.CreateDocument("application/json"))
+    val create = Asking(this, ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        // Android ended the app behind the file window, so nobody is waiting: the empty file it made is of no use.
+        if (uri != null) try { DocumentsContract.deleteDocument(contentResolver, uri) } catch (e: Exception) { Log.w(TAG, "an empty file was left", e) }
+    }
     val health = Asking(this, PermissionController.createRequestPermissionResultContract())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Pictures of labels are only needed until they have been read.
-        photos().deleteRecursively()
+        // Pictures of labels are only needed until they have been read. One just taken may still be on its way here.
+        photos().listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 3_600_000 }?.forEach { it.delete() }
+        window.isNavigationBarContrastEnforced = false
         root = FrameLayout(this)
         foot = View(this)
         root.addView(foot, FrameLayout.LayoutParams(MATCH_PARENT, 0, Gravity.BOTTOM))
@@ -86,9 +95,9 @@ class MainActivity : ComponentActivity() {
         }
         openPage(if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) wanted(intent) else null)
         paint(Look.isDark(this))
-        // A sheet over the diary closes first. Then the app steps back without losing its place.
+        // A sheet over the diary closes first, then an opened page in it (`src/ui/useAppBack.ts`). Then the app steps back without losing its place.
         onBackPressedDispatcher.addCallback(this) {
-            web.evaluateJavascript("history.state===null?0:(history.back(),1)") { if (it != "1") moveTaskToBack(true) }
+            web.evaluateJavascript("history.state!==null?(history.back(),1):window.fdBack&&fdBack()?1:0") { if (it != "1") moveTaskToBack(true) }
         }
     }
 
@@ -176,7 +185,11 @@ class MainActivity : ComponentActivity() {
         /** Android took the page's memory back, or it crashed. What was stored is safe; the page is opened anew. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.w(TAG, "the page was closed by the system, crashed=${detail.didCrash()}")
-            recreate()
+            val now = SystemClock.elapsedRealtime()
+            crashes.removeAll { it < now - 60_000 }
+            crashes += now
+            // A page that cannot stay up would otherwise be opened for ever.
+            if (crashes.size > 3) { (view.parent as? FrameLayout)?.removeView(view); finish() } else recreate()
             return true
         }
     }
@@ -185,7 +198,13 @@ class MainActivity : ComponentActivity() {
         override fun onPermissionRequest(request: PermissionRequest) {
             lifecycleScope.launch {
                 val camera = PermissionRequest.RESOURCE_VIDEO_CAPTURE
-                if (request.origin.host == HOST && camera in request.resources && allowed(Manifest.permission.CAMERA)) request.grant(arrayOf(camera)) else request.deny()
+                val yes = try {
+                    request.origin.host == HOST && camera in request.resources && allowed(Manifest.permission.CAMERA)
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "the camera was asked for twice at once", e)
+                    false
+                }
+                if (yes) request.grant(arrayOf(camera)) else request.deny()
             }
         }
 
@@ -204,11 +223,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun photos() = File(cacheDir, "photos")
+    fun photos() = File(cacheDir, "photos")
 
     private suspend fun choose(params: WebChromeClient.FileChooserParams): Array<Uri>? {
         val image = params.acceptTypes.any { it.startsWith("image/") }
         if (image && params.isCaptureEnabled && allowed(Manifest.permission.CAMERA)) {
+            photos().deleteRecursively()
             val file = File(photos().apply { mkdirs() }, "label-${System.currentTimeMillis()}.jpg")
             val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
             return if (takePicture.ask(uri)) arrayOf(uri) else null
@@ -248,12 +268,12 @@ private fun typeOf(name: String): String = when (name.substringAfterLast('.', ""
 }
 
 /** Opens one of Android's own windows and waits for what the person did there. */
-class Asking<I, O>(activity: ComponentActivity, contract: ActivityResultContract<I, O>) {
+class Asking<I, O>(activity: ComponentActivity, contract: ActivityResultContract<I, O>, nobodyWaits: (O) -> Unit = {}) {
     private var waiting: CompletableDeferred<O>? = null
     private val launcher = activity.registerForActivityResult(contract) { answer ->
         val w = waiting
         waiting = null
-        w?.complete(answer)
+        if (w != null) w.complete(answer) else nobodyWaits(answer)
     }
 
     suspend fun ask(input: I): O {

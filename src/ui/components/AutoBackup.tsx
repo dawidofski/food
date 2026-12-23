@@ -56,7 +56,7 @@ export default function AutoBackup({ deps = defaultBackupDeps }: { deps?: Backup
     if (r.state === 'written') setNote({ kind: 'ok', text: `Saved to ${r.name}.` });
     else if (r.state === 'needs-permission') {
       setNote({ kind: 'error', text: isApp() ? `${r.name} cannot be written to any more. Nothing was saved. Choose where to save it again.` : `This browser would not let the app write to ${r.name}. Nothing was saved.` });
-    } else if (r.state === 'failed') setNote({ kind: 'error', text: `Nothing was saved: ${r.reason}.` });
+    } else if (r.state === 'failed') setNote({ kind: 'error', text: isApp() ? `The copy was not saved: ${r.reason}. What is in that file now may be cut off, so try again.` : `Nothing was saved: ${r.reason}.` });
     else if (r.state === 'off') setNote({ kind: 'error', text: 'No file is set up, so nothing was saved.' });
     else if (r.state === 'unsupported') setNote({ kind: 'error', text: 'This browser cannot write to a file you choose.' });
     refresh();
@@ -124,7 +124,9 @@ export default function AutoBackup({ deps = defaultBackupDeps }: { deps?: Backup
       {heading}
 
       <p data-testid="auto-backup-status" className="text-sm">
-        {last === null
+        {status.kind === 'ready' && status.unfinished
+          ? `The last write to ${status.name} did not finish, so what is in it may be cut off. The app tries again when you next open it.`
+          : last === null
           ? `${status.name} is set up, but nothing has been written to it yet.`
           : `Last written to ${status.name} on ${fmt(last)} — ${ago(last, now)}.`}
       </p>

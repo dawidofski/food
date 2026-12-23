@@ -1,3 +1,4 @@
+import { lsKey, onEraseEverything } from '@/data/db';
 import { localDayKey } from '@/domain/dayBoundary';
 import { applyHealthLink, isPaired, pairWith, readingsFrom, unpair } from './healthLink';
 import { askApp } from './native';
@@ -10,6 +11,23 @@ import { askApp } from './native';
 /** Kept where a browser keeps the helper's code. No link can carry it: a code there has at least 16 characters. */
 const CONNECTED = 'android-app';
 export const isConnected = (): boolean => isPaired(CONNECTED);
+
+/** Set by "Not now" and by stopping, so opening the app does not ask again. A fact about this phone: no backup carries it. */
+export const HEALTH_LATER_LS = lsKey('healthApp.later');
+export const saidLater = (): boolean => {
+  try {
+    return localStorage.getItem(HEALTH_LATER_LS) === '1';
+  } catch {
+    return false;
+  }
+};
+export const sayLater = (): void => {
+  try {
+    localStorage.setItem(HEALTH_LATER_LS, '1');
+  } catch {
+    /* asked again next time */
+  }
+};
 
 /** Coming back to the app again within this long does not read again. */
 export const READ_EVERY_MS = 60_000;
@@ -26,9 +44,14 @@ export type HealthRead =
 
 let readAt = 0;
 let running: Promise<HealthRead> | null = null;
+/** Goes up when reading is stopped or everything is erased, so an answer still on its way is thrown away. */
+let stopped = 0;
+onEraseEverything(() => { stopped++; readAt = 0; running = null; });
 
 async function readOnce(): Promise<HealthRead> {
+  const asOf = stopped;
   const a = await askApp<{ state: 'read' | 'refused' | 'missing' | 'update'; readings?: unknown }>('health.read');
+  if (asOf !== stopped || !isConnected()) return { state: 'skipped' };
   if (a.state !== 'read') return { state: a.state };
   const readings = readingsFrom(a.readings, localDayKey(new Date()));
   if (!readings) throw new Error('What Health Connect gave could not be understood.');
@@ -42,8 +65,9 @@ export function readHealth(now = false): Promise<HealthRead> {
   if (!isConnected()) return Promise.resolve({ state: 'skipped' });
   if (running) return running;
   if (!now && Date.now() - readAt < READ_EVERY_MS && Date.now() >= readAt) return Promise.resolve({ state: 'skipped' });
-  running = readOnce().finally(() => { running = null; });
-  return running;
+  const mine = readOnce().finally(() => { if (running === mine) running = null; });
+  running = mine;
+  return mine;
 }
 
 /** Asks the phone for leave to read, then reads. Call from a tap: Android shows its own page. */
@@ -55,7 +79,12 @@ export async function connectHealth(): Promise<HealthRead> {
 }
 
 /** Stops reading. What has been stored stays. */
-export const disconnectHealth = (): void => unpair();
+export function disconnectHealth(): void {
+  stopped++;
+  running = null;
+  unpair();
+  sayLater();
+}
 
 /** Health Connect's own page, where each kind of figure can be allowed or not. */
 export const openHealthSettings = (): Promise<unknown> => askApp('health.settings');

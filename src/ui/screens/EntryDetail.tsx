@@ -15,6 +15,7 @@ import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import MealPicker from '@/ui/components/MealPicker';
+import { useAppBack } from '@/ui/useAppBack';
 import WarningGate from './WarningGate';
 import { fieldClass } from './FirstRun';
 
@@ -69,6 +70,7 @@ export default function EntryDetail({
   onChanged: (nextId?: string) => void;
 }) {
   const flow = useEntryFlow(deps);
+  useAppBack(onClose);
   const [mode, setMode] = useState<'view' | 'edit' | 'amounts' | 'figures' | 'confirmDelete'>('view');
   const [text, setText] = useState(entry.rawText);
   const [failed, setFailed] = useState<string | null>(null);

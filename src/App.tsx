@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getProfile, isDbBlocked, onDbBlocked } from '@/data/db';
 import { backupOnOpen } from '@/state/fileBackup';
-import { onApp } from '@/state/native';
+import { isApp, onApp } from '@/state/native';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
 import FirstRun from '@/ui/screens/FirstRun';
 import Diary from '@/ui/screens/Diary';
@@ -67,14 +67,21 @@ export default function App() {
    * The automatic backup, once per opening of the app.
    *
    * Here rather than in Settings because it must happen whether or not that screen is ever visited, and it runs
-   * once per mount: a tab left open for a week backs up when it is opened, not every time the clock passes
+   * once per mount: a browser tab left open for a week backs up when it is opened, not every time the clock passes
    * midnight. It never asks for anything — there is no tap behind an app opening — so a lapsed permission is
    * left for Settings to report and offer a button for. It cannot block the diary, so nothing waits on it and a
    * failure is swallowed here; `backupOnOpen` already records nothing unless the write finished, and Settings
    * reads that stamp to say what really happened.
    */
   useEffect(() => {
-    void backupOnOpen().catch(() => undefined);
+    const save = () => void backupOnOpen().catch(() => undefined);
+    save();
+    // The Android app is closed by going back to the home screen and stays loaded for days, so there opening it is
+    // usually coming back. `backupOnOpen` itself sees whether a day has passed.
+    if (!isApp()) return;
+    const look = () => { if (document.visibilityState === 'visible') save(); };
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
   }, []);
 
   /** Set when a portion is picked from the fridge list, so the log opens with it typed in. The gate still runs. */
@@ -92,12 +99,18 @@ export default function App() {
   const [foodView, setFoodView] = useState<FoodView>('batches');
   /** Bumped when workouts or health figures were brought in from another app. */
   const [broughtIn, setBroughtIn] = useState(0);
+  /** Counts the sheets opened, so asking for a new one while an empty one is open starts it over. */
+  const [sheet, setSheet] = useState(0);
+  /** Something in the log sheet would be lost by starting it over. */
+  const typing = useRef(false);
   const [saved, setSaved] = useState<{ outcome: Outcome; n: number } | null>(null);
 
   const openLog = (text = '', at?: Place, scan = false) => {
     setDraft(text);
     setPlace(at ?? (tab === 'diary' && diaryDay !== null ? { dayKey: diaryDay } : undefined));
     setScanFirst(scan);
+    setSheet((n) => n + 1);
+    typing.current = false;
     setSaved(null);
     setLogOpen(true);
   };
@@ -127,14 +140,16 @@ export default function App() {
   }, [setup, loggedAt, broughtIn, changed, tab]);
 
   // A widget's button, or the icon's own menu, pressed while the app is already open. What is being typed is left alone.
+  const asked = useRef<'log' | 'scan' | null | undefined>(undefined);
   const fromOutside = useRef<(what: unknown) => void>(() => undefined);
   fromOutside.current = (what) => {
-    if (setup !== 'done' || logOpen) return;
+    // Kept until the first questions are answered; the effect below opens it then.
+    if (setup !== 'done') { asked.current = what === 'scan' ? 'scan' : 'log'; return; }
+    if (logOpen && typing.current) return;
     openLog('', { dayKey: localDayKey(new Date()) }, what === 'scan');
   };
   useEffect(() => onApp('do', (what) => fromOutside.current(what)), []);
 
-  const asked = useRef<'log' | 'scan' | null | undefined>(undefined);
   useEffect(() => {
     if (asked.current === undefined) asked.current = askedFor();
     if (setup !== 'done' || asked.current === null) return;
@@ -145,7 +160,7 @@ export default function App() {
 
   if (setup === 'loading') return null;
   if (setup === 'needed') {
-    return <FirstRun onDone={() => setSetup('done')} onSkip={() => { skipSetup(); setSetup('done'); }} onBroughtOver={() => { skipSetup(); setSetup('done'); }} />;
+    return <FirstRun onDone={() => setSetup('done')} onSkip={() => { skipSetup(); setSetup('done'); }} {...(isApp() ? { onBroughtOver: () => { skipSetup(); setSetup('done'); } } : {})} />;
   }
 
   // Not over Settings: that screen holds erase, export and the profile, and a button offering to add food has no
@@ -209,6 +224,8 @@ export default function App() {
         initialDraft={draft}
         {...(place ? { place } : {})}
         startScanning={scanFirst}
+        sheet={sheet}
+        onUnsavedWork={(u) => { typing.current = u; }}
         onLogged={(outcome) => setSaved((was) => ({ outcome, n: (was?.n ?? 0) + 1 }))}
         onClose={() => { setLogOpen(false); setLoggedAt((n) => n + 1); }}
         returnFocusTo={logButton}

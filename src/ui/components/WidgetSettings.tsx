@@ -24,7 +24,7 @@ export default function WidgetSettings() {
           <button type="button" aria-label={`Add ${k.name} to the home screen`} onClick={() => void add(k.id)} className="min-h-12 shrink-0 rounded-xl border border-slate-500 px-4 text-sm">Add</button>
         </div>
       ))}
-      <p className="text-xs text-slate-600 dark:text-slate-400">They change when you change something here. Steps and energy burned reach them the next time you open the app.</p>
+      <p className="text-xs text-slate-600 dark:text-slate-400">They change when you change something here. If energy burned moves your energy target, they follow the next time you open the app.</p>
       {note && <p role="status" className="text-sm">{note}</p>}
     </section>
   );

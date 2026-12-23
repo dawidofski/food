@@ -1,15 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { lsKey } from '@/data/db';
-import { connectHealth, isConnected, openHealthSettings, readHealth, type HealthRead } from '@/state/healthApp';
-
-const LATER = lsKey('healthApp.later');
-const saidLater = (): boolean => {
-  try {
-    return localStorage.getItem(LATER) === '1';
-  } catch {
-    return false;
-  }
-};
+import { connectHealth, isConnected, openHealthSettings, readHealth, saidLater, sayLater, type HealthRead } from '@/state/healthApp';
 
 export const HEALTH_SAYS = {
   missing: 'Health Connect is not available on this phone, so there is nothing to read.',
@@ -88,11 +78,7 @@ export default function AppHealthPrompt({ onStored }: { onStored: () => void }) 
                 disabled={busy}
                 className={btn}
                 onClick={() => {
-                  try {
-                    localStorage.setItem(LATER, '1');
-                  } catch {
-                    /* asked again next time */
-                  }
+                  sayLater();
                   setAsk(false);
                 }}
               >

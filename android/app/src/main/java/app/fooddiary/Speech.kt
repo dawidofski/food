@@ -52,7 +52,8 @@ class Speech(private val context: Context, private val tell: (JSONObject) -> Uni
         override fun onResults(results: Bundle?) { words(results, true); end(null) }
         override fun onError(error: Int) = end(
             when (error) {
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "network"
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network"
+                SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "server"
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no-speech"
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "not-allowed"
                 SpeechRecognizer.ERROR_AUDIO -> "audio-capture"

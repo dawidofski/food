@@ -43,7 +43,7 @@ private val WHOLE_DAY: Duration = Duration.ofHours(20)
 private val AWAKE = setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED)
 
 private fun minutesIn(s: SleepSessionRecord, stages: Set<Int>): Long =
-    s.stages.filter { it.stage in stages }.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+    s.stages.filter { it.stage in stages }.fold(Duration.ZERO) { sum, it -> sum + Duration.between(it.startTime, it.endTime) }.toMinutes()
 
 /** The length of a sleep without the time awake, when the watch recorded stages; otherwise from start to end. */
 private fun minutesAsleep(s: SleepSessionRecord): Long = Duration.between(s.startTime, s.endTime).toMinutes() - minutesIn(s, AWAKE)

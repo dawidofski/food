@@ -1,3 +1,4 @@
+import { AppBack } from '@/ui/useAppBack';
 import { useEffect, useState } from 'react';
 import { allSupplements, deleteSupplement, putSupplement } from '@/data/db';
 import { loadIntakeBackground, USUAL_DAYS, type IntakeBackground } from '@/data/usualFood';
@@ -78,6 +79,7 @@ export default function Supplements({ now = () => new Date(), scanDeps }: { now?
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
       <h1 className="sr-only">Supplements</h1>
+      {view.at !== 'list' && <AppBack close={() => setView(view.at === 'edit' ? { at: 'one', id: view.id } : { at: 'list' })} />}
       {body()}
     </main>
   );

@@ -92,6 +92,7 @@ const REASON: Record<string, string> = {
   'not-allowed': 'The microphone is not allowed for this app. Allow it in Chrome under Settings, Site settings, Microphone.',
   'service-not-allowed': 'This browser does not allow speech here. Type it instead.',
   network: 'Speech needs a connection, and there is none right now. Type it instead.',
+  server: 'The speech service did not answer. Try again, or type it instead.',
   'no-speech': 'Nothing was heard. Press the microphone and try again.',
   'audio-capture': 'No microphone was found.',
   'language-not-supported': 'This phone’s speech service does not have that language.',

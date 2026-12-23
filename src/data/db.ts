@@ -62,6 +62,8 @@ export type StoredFileHandle = {
   chosenAt: string;
   /** ISO datetime a write to this file FINISHED. Absent until one has. */
   lastWrittenAt?: string;
+  /** A write in place was begun and has not finished, so what is in the file may be cut off. Only in the Android app. */
+  unfinished?: true;
 };
 
 const DB_NAME = 'food-diary';
@@ -710,6 +712,14 @@ const IMPORT_TARGETS: { [K in keyof ImportRows]: (typeof STORES)[number] } = {
   supplementDoses: 'supplementDoses',
 };
 
+/** `mine` with the figures only the file has, and those typed by hand there and not here. `mine` itself when there are none. */
+function withWhatIsMissing(mine: HealthDay, file: HealthDay): HealthDay {
+  const take = HEALTH_FIGURES.filter((k) => file[k] !== undefined && file[k] !== mine[k] && (mine[k] === undefined || (!!file.typed?.includes(k) && !mine.typed?.includes(k))));
+  if (take.length === 0) return mine;
+  const typed = [...(mine.typed ?? []), ...take.filter((k) => file.typed?.includes(k))];
+  return { ...mine, ...Object.fromEntries(take.map((k) => [k, file[k]])), ...(typed.length > 0 ? { typed } : {}) };
+}
+
 export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'replace'): Promise<{ added: number; skipped: number }> {
   const targets = Object.values(IMPORT_TARGETS);
   const tx = (await db()).transaction(targets, 'readwrite');
@@ -731,8 +741,15 @@ export async function writeImportedRows(rows: ImportRows, mode: 'merge' | 'repla
     for (const e of rows.entries) await put(tx.objectStore('entries'), { ...e, at: normaliseAt(e.at) }, e.id);
     for (const f of rows.customFoods) await put(tx.objectStore('customFoods'), f, f.id);
     for (const b of rows.batches) await put(tx.objectStore('batches'), b, b.id);
-    // Keyed by day: in merge a local day is kept as it is, as every other local row is.
-    for (const h of rows.healthDays) await put(tx.objectStore('healthDays'), h, h.date);
+    // Keyed by day, and joined figure by figure: a phone that reads Health Connect has a row for every recent day.
+    for (const h of rows.healthDays) {
+      const store = tx.objectStore('healthDays');
+      const mine = mode === 'merge' ? await store.get(h.date) : undefined;
+      const both = mine && withWhatIsMissing(mine, h);
+      if (mine && both === mine) { skipped++; continue; }
+      await store.put(both ?? h);
+      added++;
+    }
     for (const m of rows.savedMeals) await put(tx.objectStore('savedMeals'), m, m.id);
     for (const w of rows.workouts) await put(tx.objectStore('workouts'), w, w.id);
     for (const a of rows.activities) await put(tx.objectStore('activities'), a, a.id);

@@ -32,6 +32,8 @@ export default function LogOverlay({
   place,
   startScanning = false,
   onLogged,
+  sheet = 0,
+  onUnsavedWork,
 }: {
   open: boolean;
   initialDraft: string;
@@ -39,6 +41,10 @@ export default function LogOverlay({
   place?: Place;
   /** Opens on the barcode camera instead of the box. */
   startScanning?: boolean;
+  /** A new number starts the sheet over, empty, without closing it. */
+  sheet?: number;
+  /** Told when there begins or stops being something here that closing would lose. */
+  onUnsavedWork?: (unsaved: boolean) => void;
   /** Told what was saved, just before the sheet closes itself. */
   onLogged?: (outcome: Outcome) => void;
   onClose: () => void;
@@ -190,13 +196,14 @@ export default function LogOverlay({
         )}
 
         <Log
-          key={initialDraft}
+          key={`${sheet} ${initialDraft}`}
           initialDraft={initialDraft}
           {...(place ? { place } : {})}
           startScanning={startScanning}
           {...(onLogged ? { onLogged: (o: Outcome) => { onLogged(o); leave(); } } : {})}
           onUnsavedWork={(u) => {
             unsaved.current = u;
+            onUnsavedWork?.(u);
           }}
         />
       </div>

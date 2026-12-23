@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import app.fooddiary.LOG_FOOD
@@ -24,6 +25,8 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.concurrent.thread
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /** The 4 by 2 one: the dial, protein, carbs, fat, the score and a button to add food. */
 class DayWidget : FaceWidget()
@@ -57,6 +60,7 @@ object Widgets {
     private fun kept(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
     private val kinds = mapOf("day" to DayWidget::class.java, "strip" to StripWidget::class.java)
 
+    @Synchronized
     fun keep(context: Context, day: JSONObject) {
         val text = day.toString()
         if (kept(context).getString("day", null) == text) return
@@ -83,7 +87,8 @@ object Widgets {
             any = true
             try {
                 manager.updateAppWidget(id, views(context, kind, manager.getAppWidgetOptions(id)))
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Also when there is no memory for the picture: the last one stays, and the app goes on.
                 Log.w(TAG, "a widget could not be drawn", e)
             }
         }
@@ -99,8 +104,8 @@ object Widgets {
     private fun wakeAtMidnight(context: Context) {
         val next = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).plusSeconds(1).toInstant().toEpochMilli()
         val call = PendingIntent.getBroadcast(context, 0, Intent(context, NewDay::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        // Not exact and not waking the phone: it is delivered when the phone is next awake, which is before anyone looks.
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, next, call)
+        // Within ten minutes, or when the phone next wakes. Closer than that needs a permission meant for alarm clocks.
+        context.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC, next, 10 * 60_000L, call)
     }
 
     private fun views(context: Context, kind: String, options: Bundle): RemoteViews {
@@ -110,16 +115,20 @@ object Widgets {
             options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 }?.toFloat() ?: 352f,
             options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 }?.toFloat() ?: if (strip) 84f else 188f,
         )
-        if (Build.VERSION.SDK_INT < 31) return one(context, strip, upright)
+        if (Build.VERSION.SDK_INT < 31) return one(context, strip, upright, 1)
         @Suppress("DEPRECATION")
         val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)?.distinct()?.take(4).orEmpty().ifEmpty { listOf(upright) }
-        return RemoteViews(sizes.associateWith { one(context, strip, it) })
+        return RemoteViews(sizes.associateWith { one(context, strip, it, sizes.size) })
     }
 
-    private fun one(context: Context, strip: Boolean, size: SizeF): RemoteViews {
+    private fun one(context: Context, strip: Boolean, size: SizeF, of: Int): RemoteViews {
         val face = face(context)
         val views = RemoteViews(context.packageName, R.layout.widget)
-        fun picture(dark: Boolean) = Picture(context, dark).draw(strip, size.width, size.height, face)
+        // A home screen refuses pictures that together hold more than six bytes for each point of the screen.
+        val screen = context.resources.displayMetrics
+        val room = 4f * screen.widthPixels * screen.heightPixels / of / 4
+        val density = min(min(screen.density, 3f), sqrt(room / (size.width * size.height)))
+        fun picture(dark: Boolean) = Picture(context, dark).draw(strip, size.width, size.height, density, face)
         val chosen = Look.chosenDark(context)
         if (chosen == null && Build.VERSION.SDK_INT >= 31) {
             // The home screen takes the right one by itself when the phone turns dark.
@@ -130,6 +139,11 @@ object Widgets {
         views.setContentDescription(R.id.face, words(context, face))
         views.setOnClickPendingIntent(R.id.face, opens(context, null))
         views.setViewVisibility(R.id.add, if (strip || face == null) View.GONE else View.VISIBLE)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val scale = Picture.scale(strip, size.width, size.height)
+            views.setViewLayoutWidth(R.id.add, 80 * scale, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(R.id.add, 72 * scale, TypedValue.COMPLEX_UNIT_DIP)
+        }
         views.setOnClickPendingIntent(R.id.add, opens(context, LOG_FOOD))
         return views
     }
