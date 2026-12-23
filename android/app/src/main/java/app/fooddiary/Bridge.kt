@@ -61,7 +61,7 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
 
     /**
      * The page's settings, held a second time (`src/state/keep.ts`): the web view writes its own copy only seconds later.
-     * `apply` is enough here, because Android waits for it when the app leaves the screen.
+     * `commit` returns when it is on the disk, so what the page has saved can no longer be lost.
      */
     private val settings = app.getSharedPreferences("page", Context.MODE_PRIVATE)
 
@@ -74,14 +74,18 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
         val given = JSONObject(all)
         val edit = settings.edit().clear().putString("", "")
         for (key in given.keys()) edit.putString(key, given.getString(key))
-        edit.apply()
+        edit.commit()
     }
 
     @JavascriptInterface
-    fun keep(key: String, value: String) = settings.edit().putString(key, value).apply()
+    fun keep(key: String, value: String) {
+        settings.edit().putString(key, value).commit()
+    }
 
     @JavascriptInterface
-    fun forget(key: String) = settings.edit().remove(key).apply()
+    fun forget(key: String) {
+        settings.edit().remove(key).commit()
+    }
 
     /** Tells the page something it did not ask for. `heard` is false when no page was there to hear it. */
     fun say(event: String, value: Any, heard: (Boolean) -> Unit = {}) {

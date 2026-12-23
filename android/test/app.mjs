@@ -27,19 +27,29 @@ const say = (s) => console.log(`${new Date().toISOString().slice(11, 19)} ${s}`)
 const logs = () => adb('logcat', '-d', '-s', 'FoodDiary', 'AndroidRuntime', 'ActivityTaskManager');
 const shot = (name) => writeFileSync(`${out}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }));
 
+/** A crash of the app. The phone's own tools have theirs. */
+const CRASH = /FATAL EXCEPTION[^\n]*\n[^\n]*Process: app\.fooddiary/;
 const wrong = [];
 /** Starts the log anew, keeping what it said and noticing a crash in it. */
 let kept = '';
 function clearLog() {
   const said = quiet(() => adb('logcat', '-d'));
   kept += said;
-  if (/FATAL EXCEPTION/.test(said)) wrong.push('something crashed, see log.txt');
+  if (CRASH.test(said)) wrong.push('something crashed, see log.txt');
   adb('logcat', '-c');
 }
 /** Goes on after a failure, so one run shows everything that is wrong. */
 async function check(name, f) {
   try {
-    const more = await f();
+    const more = await f().catch(async (e) => {
+      // On a new emulator Google's own services restart now and then, and Android closes every app that was using them.
+      if (!/Killing \d+:app\.fooddiary.*depends on provider com\.google/.test(adb('logcat', '-d'))) throw e;
+      say(`      ${name}: Android closed the app because Google's services restarted, trying again`);
+      clearLog();
+      open();
+      await fresh();
+      return f();
+    });
     say(`ok    ${name}${typeof more === 'string' ? `: ${more}` : ''}`);
   } catch (e) {
     wrong.push(name);
@@ -101,7 +111,7 @@ async function tap(pattern, seconds = 20, lower = false) {
       const words = [/ text="([^"]*)"/, /content-desc="([^"]*)"/].map((r) => r.exec(node)?.[1] ?? '');
       const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
       // What is cut off by the bottom edge is not pressed: the finger would land on the phone's own bar.
-      if (b && words.some((w) => pattern.test(w)) && (!lower || (+b[4] < 2150 && +b[4] - b[2] > 60))) return b.slice(1).map(Number);
+      if (b && words.some((w) => pattern.test(w)) && (!lower || (+b[4] < 2310 && +b[4] - b[2] > 60))) return b.slice(1).map(Number);
     }
     if (lower) sh('input swipe 540 1700 540 1100 400');
     return null;
@@ -120,8 +130,9 @@ await check('known figures are in Health Connect', () => until('seeded', () => l
 
 open();
 let p = await page();
-const fresh = async () => { p.close(); p = await page(); await p.run(HELPERS); };
-await until('the page to be ready', () => p.run('document.readyState === "complete" && document.body.innerText.length > 50'), 60);
+const ready = () => until('the page to be ready', () => p.run('document.readyState === "complete" && document.body.innerText.length > 50'), 60);
+const fresh = async () => { p.close(); p = await page(); await ready(); await p.run(HELPERS); };
+await ready();
 await p.run(HELPERS);
 
 await check('it is one app with its files inside', async () => {
@@ -348,7 +359,7 @@ await check('it draws a widget', async () => {
   shot('13-release-widget');
   if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
 });
-await check('nothing crashed', () => { if (/FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw new Error('FATAL EXCEPTION'); });
+await check('nothing crashed', async () => { if (CRASH.test(adb('logcat', '-d'))) throw new Error('FATAL EXCEPTION'); });
 
 clearLog();
 writeFileSync(`${out}/log.txt`, kept);
