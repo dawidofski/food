@@ -1,10 +1,16 @@
 import { useState } from 'react';
+import { isApp } from '@/state/native';
+import AppHealthSource from './AppHealthSource';
 import { hasHelper, lastHealthLink, refusedKinds, unpair } from '@/state/healthLink';
 
 const NAME: Record<string, string> = { heart: 'heart rate', energy: 'energy burned', exercise: 'walks and workouts', body: 'body measurements' };
 
+export default function HealthConnectSource({ onChanged = () => undefined }: { onChanged?: () => void }) {
+  return isApp() ? <AppHealthSource onChanged={onChanged} /> : <HelperSource />;
+}
+
 /** Where Samsung Health stands: what was last read, what may not be read, and connecting it anew. The reading itself happens in the Android app. */
-export default function HealthConnectSource() {
+function HelperSource() {
   // Read each time it is drawn: the answer to the question above changes it while this is on screen.
   const connected = hasHelper();
   const [again, setAgain] = useState(false);
@@ -46,7 +52,7 @@ export default function HealthConnectSource() {
           </ol>
         </>
       )}
-      {failed && <p role="alert" className="text-sm text-red-800 dark:text-red-300">That could not be changed: this browser is not allowing local storage.</p>}
+      {failed && <p role="alert" className="text-sm text-red-800 dark:text-red-300">That could not be changed: this device is not allowing storage.</p>}
     </section>
   );
 }

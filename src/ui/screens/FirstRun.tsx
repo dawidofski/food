@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { putProfile } from '@/data/db';
+import { importAll } from '@/data/exportImport';
+import { applyTheme } from '@/state/theme';
 import { localDayKey } from '@/domain/dayBoundary';
 import type { ActivityLevel, Profile, Sex } from '@/types/profile';
 
@@ -78,7 +80,7 @@ export function BodyDataForm({
       setError(null);
       onSaved(next);
     } catch (err) {
-      setError(`That could not be saved: ${err instanceof Error ? err.message : 'this browser is not allowing local storage'}.`);
+      setError(`That could not be saved: ${err instanceof Error ? err.message : 'this device is not allowing storage'}.`);
     } finally {
       setSaving(false);
     }
@@ -120,9 +122,43 @@ export function BodyDataForm({
   );
 }
 
-export default function FirstRun({ onDone, onSkip }: { onDone?: (p: Profile) => void; onSkip?: () => void }) {
+/** Brings a diary over from a backup file, before anything has been typed here. */
+function BringOver({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const read = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Merged, not replaced: whatever is here already stays.
+      await importAll(file, 'merge');
+      applyTheme();
+      onDone();
+    } catch (err) {
+      setError(`${err instanceof Error ? err.message : 'That file could not be read.'} Nothing was changed.`);
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="bring-h" className="space-y-2 card">
+      <h2 id="bring-h" className="text-lg font-semibold">Do you already have a diary?</h2>
+      <p className="text-sm">Choose its backup file and everything in it comes over: food, batches, health figures, profile and settings. A DeepSeek or Hevy key is not in the file, so you type that again in Settings.</p>
+      <label className={`inline-flex min-h-12 cursor-pointer items-center rounded-xl bg-yolk-400 px-4 font-medium text-ink focus-within:outline focus-within:outline-2 ${busy ? 'opacity-50' : ''}`}>
+        {busy ? 'Bringing it over…' : 'Choose the backup file'}
+        <input type="file" accept="application/json,.json" disabled={busy} className="sr-only" onChange={(e) => void read(e)} />
+      </label>
+      {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
+    </section>
+  );
+}
+
+export default function FirstRun({ onDone, onSkip, onBroughtOver }: { onDone?: (p: Profile) => void; onSkip?: () => void; onBroughtOver?: () => void }) {
   return (
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
+      {onBroughtOver && <BringOver onDone={onBroughtOver} />}
       <h1>Set up your targets</h1>
       <p className="text-sm text-slate-700 dark:text-slate-300">
         Your height, date of birth, sex, activity level and weight are used to work out daily targets for you. They are stored on this

@@ -4,27 +4,34 @@ plugins {
 }
 
 android {
-    namespace = "app.fooddiary.health"
+    namespace = "app.fooddiary"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.fooddiary.health"
+        applicationId = "app.fooddiary"
         minSdk = 28
         targetSdk = 35
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = "1.$versionCode"
-        // The address of the food diary. Given by the build, never written here.
-        val appUrl = findProperty("appUrl") as String? ?: error("Pass -PappUrl=https://…/food/")
-        require(appUrl.startsWith("https://") && appUrl.endsWith("/"))
-        buildConfigField("String", "APP_URL", "\"$appUrl\"")
+        // Where newer versions are published. Given by the build, never written here.
+        buildConfigField("String", "UPDATES_URL", "\"${findProperty("updatesUrl") as String? ?: ""}\"")
+    }
+    // Android only installs an update that is signed with the same key as what it replaces. The key is a secret of the
+    // build machine and is not in this repository; without it a build is signed with a key of the moment, for testing.
+    val keys = System.getenv("SIGNING_STORE")?.takeIf { it.isNotEmpty() }
+    signingConfigs {
+        if (keys != null) create("own") {
+            storeFile = file(keys)
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "food-diary"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
     }
     buildFeatures { buildConfig = true }
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // No signing key is kept in a public repository. The build machine's own is used, so a rebuilt helper has to
-            // be uninstalled and installed again rather than updated. It holds nothing but its pairing code.
-            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (keys == null) "debug" else "own")
         }
     }
     compileOptions {
@@ -37,6 +44,8 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

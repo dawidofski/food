@@ -8,7 +8,8 @@ import { NUTRIENT_LABEL } from './CoverageNote';
 import type { NutrientKey } from '@/types/nutrients';
 import type { Profile, Targets } from '@/types/profile';
 import DayDial from './DayDial';
-import NutrientBar, { fmtAmount } from './NutrientBar';
+import NutrientBar from './NutrientBar';
+import { reading } from '@/ui/reading';
 
 /** A second tick is drawn only when it sits clearly apart from the main one: at least 5% of the main figure below it. A typed override can land a gram away. */
 const clearOf = (second: number, main: number): boolean => main - second >= main * 0.05;
@@ -119,33 +120,6 @@ function Headline({ totals, targets, byMeal }: { totals: DayTotals; targets: Tar
       </div>
     </>
   );
-}
-
-/**
- * One headline figure in words. "Left" is only said when the day's total is complete: with a food whose figure is
- * unknown, what is left is less than the sum says, by an amount nobody knows, so what has been counted is shown instead.
- */
-function reading(k: 'energyKcal' | 'proteinG', totals: DayTotals, target: number) {
-  const { unit } = NUTRIENT_LABEL[k];
-  const energy = k === 'energyKcal';
-  const v = totals.entryCount === 0 ? 0 : totals.nutrients[k];
-  const known = isKnownValue(v) && (totals.entryCount === 0 || totals.coverage[k] !== 'unknown');
-  const complete = totals.entryCount === 0 || (known && totals.coverage[k] === 'known' && totals.energyCoveredShare[k] >= 0.999);
-  const left = target - (known ? v : 0);
-  const main = !known ? 'Not known' : !complete ? `${fmtAmount(v)}+` : left >= 0 ? fmtAmount(left) : energy ? fmtAmount(-left) : fmtAmount(v);
-  const word = !known
-    ? energy ? 'kcal eaten' : 'protein'
-    : !complete
-      ? energy ? 'kcal counted, more not known' : `${unit} protein counted, more not known`
-      : left >= 0
-        ? energy ? 'kcal left' : `${unit} protein to go`
-        : energy ? 'kcal over' : `${unit} protein, target reached`;
-  return {
-    main, word,
-    of: `${known ? fmtAmount(v) : '?'} of ${fmtAmount(target)} ${unit}`,
-    reached: known && v >= target,
-    pct: known && target > 0 ? Math.min(100, (v / target) * 100) : 0,
-  };
 }
 
 /** The limits already passed, by name, so folding the bars away never hides one. */

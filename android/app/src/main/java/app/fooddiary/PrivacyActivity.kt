@@ -1,4 +1,4 @@
-package app.fooddiary.health
+package app.fooddiary
 
 import android.app.Activity
 import android.os.Bundle

@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { localDayKey } from '@/domain/dayBoundary';
+import { isApp } from '@/state/native';
 import { applyHealthLink, hasHelper, isPaired, pairWith, takeHealthLink, type HealthLink } from '@/state/healthLink';
+
+import AppHealthPrompt from './AppHealthPrompt';
 
 type Say = { kind: 'ask'; link: HealthLink } | { kind: 'note'; text: string } | null;
 
 const NO_PROFILE = 'Your weight came through but has nowhere to go yet. Fill in your profile in Settings, and it is added the next time.';
 const NOTHING = 'Health Connect had nothing for the last 30 days. In Samsung Health open Settings, Health Connect, and allow it to share them.';
 
+/** The figures from Samsung Health: read by the app itself on Android, received from the helper in a browser. */
+export default function HealthLinkPrompt(p: { onStored: () => void }) {
+  return isApp() ? <AppHealthPrompt {...p} /> : <LinkPrompt {...p} />;
+}
+
 /**
  * Receives what the helper app sends. Silent once connected and working; it speaks up only to ask the first time, or
  * when something did not arrive or could not be kept.
  */
-export default function HealthLinkPrompt({ onStored }: { onStored: () => void }) {
+function LinkPrompt({ onStored }: { onStored: () => void }) {
   const [say, setSay] = useState<Say>(null);
   const stored = useRef(onStored);
   stored.current = onStored;
@@ -57,7 +65,7 @@ export default function HealthLinkPrompt({ onStored }: { onStored: () => void })
                   try {
                     pairWith(say.link.token);
                   } catch {
-                    setSay({ kind: 'note', text: 'That could not be saved: this browser is not allowing local storage.' });
+                    setSay({ kind: 'note', text: 'That could not be saved: this device is not allowing storage.' });
                     return;
                   }
                   keep(say.link);

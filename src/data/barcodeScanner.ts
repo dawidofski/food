@@ -15,6 +15,7 @@
  * The camera being REFUSED is not an availability question: it happens when the stream is asked for, and the
  * screen reports it then.
  */
+import { isApp } from '@/state/native';
 import { BARCODE_FORMATS } from '@/domain/barcode';
 import { readWithZxing } from './zxingReader';
 
@@ -219,8 +220,10 @@ export async function openCamera(deviceId?: string): Promise<CameraResult> {
     return {
       ok: false,
       reason:
-        'The camera is not allowed for this app. Allow it in Chrome under Settings, Site settings, Camera, and check ' +
-        'that the phone allows Chrome the camera. Then press “Try the camera again”.',
+        (isApp()
+          ? 'The camera is not allowed for this app. Allow it in the phone’s Settings under Apps, Food Diary, Permissions.'
+          : 'The camera is not allowed for this app. Allow it in Chrome under Settings, Site settings, Camera, and check ' +
+            'that the phone allows Chrome the camera.') + ' Then press “Try the camera again”.',
     };
   }
   if (name === 'NotFoundError') return { ok: false, reason: 'No camera was found on this device.' };

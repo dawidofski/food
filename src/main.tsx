@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
+import { isApp } from './state/native';
 import { updates } from './state/updates';
 import { applyTheme, watchSystemTheme } from './state/theme';
 
@@ -19,6 +20,9 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-// Offline support. A new version is applied only when nothing is half-entered (see state/updates.ts).
-const updateSW = registerSW({ onNeedRefresh: () => updates.notifyReady() });
-updates.setApply(() => void updateSW(true));
+// Offline support. A new version is applied only when nothing is half-entered (see state/updates.ts). The Android app
+// carries every file inside it, so there is nothing to keep and nothing to update.
+if (!isApp()) {
+  const updateSW = registerSW({ onNeedRefresh: () => updates.notifyReady() });
+  updates.setApply(() => void updateSW(true));
+}

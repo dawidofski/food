@@ -3,6 +3,7 @@ import { allHealthDays, getProfile, mergeHealthDays } from '@/data/db';
 import { localDayKey } from '@/domain/dayBoundary';
 import { readSamsung, samsungFileName, type SamsungFile, type SamsungImport } from '@/domain/samsungHealth';
 import { addNewWeights } from '@/state/healthImport';
+import { isApp } from '@/state/native';
 import type { HealthDay } from '@/types/health';
 import { fmtDay } from '@/ui/format';
 
@@ -39,7 +40,8 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const folder = (globalThis as unknown as Picker).showDirectoryPicker;
+  // The app's own page view cannot hand over a folder, whatever it says.
+  const folder = isApp() ? undefined : (globalThis as unknown as Picker).showDirectoryPicker;
 
   const look = async (get: () => Promise<File[]>) => {
     setNote(null);
@@ -93,7 +95,7 @@ export default function SamsungSource({ onChanged }: { onChanged: () => void }) 
       <summary className="min-h-11 cursor-pointer py-3 text-base font-semibold">Older days from a Samsung Health file</summary>
       <div className="space-y-3 pb-2">
       <p className="text-sm">
-        For what the Food Diary Health app does not bring in: sleep scores, and anything older than a month. In Samsung
+        {isApp() ? 'For what Health Connect does not hold' : 'For what the Food Diary Health app does not bring in'}: sleep scores, and anything older than a month. In Samsung
         Health open Settings, Download personal data. Then choose what it made here.
       </p>
       <div className="flex flex-wrap gap-2">

@@ -1,4 +1,5 @@
 import { lsKey, onEraseEverything } from '@/data/db';
+import { askApp, isApp, onApp, phoneIsDark } from './native';
 
 /**
  * The colour-theme preference: System (follow the device, live), Light or Dark. Stored under the app prefix so
@@ -34,6 +35,8 @@ export function setThemePref(pref: ThemePref): void {
 }
 
 function systemPrefersDark(): boolean {
+  const phone = phoneIsDark();
+  if (phone !== undefined) return phone;
   try {
     return typeof matchMedia === 'function' && matchMedia(QUERY).matches;
   } catch {
@@ -53,10 +56,12 @@ export function applyTheme(pref: ThemePref = getThemePref()): void {
   el.style.colorScheme = dark ? 'dark' : 'light';
   // The phone's own bar above the app takes the colour of the page behind it.
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1B1322' : '#EBF0EB');
+  if (isApp()) void askApp('theme.set', { pref, dark }).catch(() => undefined);
 }
 
 /** Re-applies the theme whenever the device flips between light and dark. Returns the unsubscribe. */
 export function watchSystemTheme(): () => void {
+  if (isApp()) return onApp('theme', () => applyTheme());
   if (typeof matchMedia !== 'function') return () => {};
   let mq: MediaQueryList;
   try {

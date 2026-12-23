@@ -49,7 +49,7 @@ export default function HevySource({ onChanged }: { onChanged: () => void }) {
     try {
       setHevyKey(draft);
     } catch {
-      setError('The key could not be saved: this browser is not allowing local storage.');
+      setError('The key could not be saved: this device is not allowing storage.');
       return;
     }
     setKey(getHevyKey());

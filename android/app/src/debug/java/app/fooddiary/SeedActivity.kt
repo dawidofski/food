@@ -1,4 +1,4 @@
-package app.fooddiary.health
+package app.fooddiary
 
 import android.os.Bundle
 import android.util.Log
@@ -50,9 +50,9 @@ class SeedActivity : ComponentActivity() {
                         WeightRecord(at(day, 20).toInstant(), off(day, 20), Mass.kilograms(79.4), by),
                     ),
                 )
-                Log.i("FoodDiaryHealth", "seeded")
+                Log.i(TAG, "seeded")
             } catch (e: Exception) {
-                Log.e("FoodDiaryHealth", "seed failed", e)
+                Log.e(TAG, "seed failed", e)
             }
         }
     }

@@ -6,6 +6,7 @@ import { HEALTH_FIGURES, HEALTH_MAX, type Activity, type HealthDay, type Workout
 import type { Supplement, SupplementDose } from '@/types/supplement';
 import type { SavedMeal } from '@/domain/savedMeals';
 import type { Profile } from '@/types/profile';
+import type { AppFile } from '@/state/appFiles';
 
 /**
  * Local persistence. Entries, custom foods and batches live in IndexedDB; the profile (and any
@@ -55,7 +56,8 @@ interface FoodDiaryDB extends DBSchema {
  */
 export type StoredFileHandle = {
   id: string;
-  handle: FileSystemFileHandle;
+  /** In the Android app a plain note of which file it is; the app itself holds the leave to write to it. */
+  handle: FileSystemFileHandle | AppFile;
   name: string;
   chosenAt: string;
   /** ISO datetime a write to this file FINISHED. Absent until one has. */

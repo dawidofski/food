@@ -5,7 +5,8 @@ import { HEALTH_FIGURES, HEALTH_MAX, type Activity, type HealthDay, type HealthF
 import { addNewWeights } from './healthImport';
 
 /**
- * What Health Connect holds, handed over by the small Android app (`android/`): the first version of it sent steps, sleep
+ * What Health Connect holds. The Android app reads it itself and hands it straight to `readingsFrom` (see `healthApp.ts`).
+ * The rest is for this page in a browser, where a small helper app passed it on: the first version of it sent steps, sleep
  * and weight (`v: 1`); the second sends everything it may read, walks and workouts included (`v: 2`). Both are accepted,
  * because an installed one goes on sending what it knew.
  *
@@ -16,14 +17,15 @@ import { addNewWeights } from './healthImport';
  * nothing is taken in until the person has said yes to that code once.
  */
 export type HealthKind = 'steps' | 'sleep' | 'weight' | 'exercise' | 'energy' | 'heart' | 'body';
-export type HealthLink = {
-  token: string;
+export type HealthReadings = {
   days: HealthDay[];
   weights: { date: string; kg: number }[];
   activities: Activity[];
   /** What the helper has not been allowed to read. */
   refused: HealthKind[];
 };
+/** Readings that came through a link, with the code of the app that sent them. */
+export type HealthLink = HealthReadings & { token: string };
 
 const PAIRED = lsKey('healthLink.paired');
 const LAST = lsKey('healthLink.last');
@@ -103,28 +105,36 @@ function activityFrom(v: unknown, now: number): Activity[] {
   }];
 }
 
-/** Reads what the helper sent. Null for anything that is not that; a figure out of range is left out, never corrected. */
+/** Readings as the phone gives them, checked. Null when they are not that; a figure out of range is left out, never corrected. */
+export function readingsFrom(v: unknown, today: string): HealthReadings | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as { v?: unknown; days?: unknown; weights?: unknown; activities?: unknown; no?: unknown };
+  if ((o.v !== 1 && o.v !== 2) || !Array.isArray(o.days) || !Array.isArray(o.weights) || o.days.length > MAX_ROWS || o.weights.length > MAX_ROWS) return null;
+  const isDay = (d: unknown): d is string => typeof d === 'string' && isRealDay(d) && d <= today;
+  const read = (o.v === 1
+    ? (o.days as unknown[][]).map(([date, steps, sleepMinutes]) => ({ date, steps, sleepMinutes }))
+    : (o.days as unknown[])) as Record<string, unknown>[];
+  const days = read.flatMap((d): HealthDay[] => {
+    if (typeof d !== 'object' || d === null || !isDay(d.date)) return [];
+    const row = dayFrom(d, d.date);
+    // A whole day's burn is only that once the day is over.
+    if (row.date === today) delete row.energyBurnedKcal;
+    return Object.keys(row).length === 1 ? [] : [row];
+  });
+  const activities = o.v === 2 && Array.isArray(o.activities) ? o.activities.slice(0, MAX_ACTIVITIES).flatMap((a) => activityFrom(a, Date.now())) : [];
+  const weights = (o.weights as unknown[][]).flatMap(([date, kg]) => (isDay(date) && inRange(kg, 20, 400) ? [{ date, kg: Math.round(kg * 10) / 10 }] : []));
+  return { days, weights, activities, refused: kindsIn(o.no) };
+}
+
+/** Reads what the helper sent. Null for anything that is not that. */
 export function parseHealthLink(hash: string, today: string): HealthLink | null {
   if (!hash.startsWith(MARK)) return null;
   try {
     const [token, body] = hash.slice(MARK.length).split('.');
     if (!token || !/^[A-Za-z0-9-]{16,64}$/.test(token) || !body) return null;
-    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))) as { v?: unknown; days?: unknown; weights?: unknown; activities?: unknown; no?: unknown };
-    if ((o.v !== 1 && o.v !== 2) || !Array.isArray(o.days) || !Array.isArray(o.weights) || o.days.length > MAX_ROWS || o.weights.length > MAX_ROWS) return null;
-    const isDay = (d: unknown): d is string => typeof d === 'string' && isRealDay(d) && d <= today;
-    const read = (o.v === 1
-      ? (o.days as unknown[][]).map(([date, steps, sleepMinutes]) => ({ date, steps, sleepMinutes }))
-      : (o.days as unknown[])) as Record<string, unknown>[];
-    const days = read.flatMap((d): HealthDay[] => {
-      if (typeof d !== 'object' || d === null || !isDay(d.date)) return [];
-      const row = dayFrom(d, d.date);
-      // A whole day's burn is only that once the day is over.
-      if (row.date === today) delete row.energyBurnedKcal;
-      return Object.keys(row).length === 1 ? [] : [row];
-    });
-    const activities = o.v === 2 && Array.isArray(o.activities) ? o.activities.slice(0, MAX_ACTIVITIES).flatMap((a) => activityFrom(a, Date.now())) : [];
-    const weights = (o.weights as unknown[][]).flatMap(([date, kg]) => (isDay(date) && inRange(kg, 20, 400) ? [{ date, kg: Math.round(kg * 10) / 10 }] : []));
-    return { token, days, weights, activities, refused: kindsIn(o.no) };
+    const o: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+    const readings = readingsFrom(o, today);
+    return readings && { token, ...readings };
   } catch {
     return null;
   }
@@ -146,7 +156,7 @@ const GROWING: HealthFigure[] = ['steps', 'energyBurnedKcal', 'activeKcal', 'dis
  * day's burn below the resting rate is not a whole day's (some phones share only what exercise burned), so it is left
  * out: it would pull the energy target down. Says when weights had nowhere to go: they are kept in the profile.
  */
-export async function applyHealthLink(link: HealthLink): Promise<{ needsProfile: boolean }> {
+export async function applyHealthLink(link: HealthReadings): Promise<{ needsProfile: boolean }> {
   const dates = link.days.map((d) => d.date).sort();
   if (dates.length > 0) {
     const have = new Map((await healthDaysBetween(dates[0]!, dates[dates.length - 1]!)).map((d) => [d.date, d]));

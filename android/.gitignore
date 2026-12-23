@@ -2,3 +2,7 @@
 build/
 local.properties
 *.apk
+# Put there by the build: the web app, and its lettering as Android reads it.
+app/src/main/assets/
+*.jks
+*.keystore

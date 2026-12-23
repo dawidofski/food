@@ -57,7 +57,7 @@ export default function ProfileSettings() {
       setError(null);
       return true;
     } catch (err) {
-      setError(`That could not be saved: ${err instanceof Error ? err.message : 'this browser is not allowing local storage'}.`);
+      setError(`That could not be saved: ${err instanceof Error ? err.message : 'this device is not allowing storage'}.`);
       return false;
     }
   };

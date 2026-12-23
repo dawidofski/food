@@ -5,6 +5,7 @@ import type { Targets } from '@/types/profile';
 import type { HealthDay } from '@/types/health';
 import { getGoals } from '@/state/goals';
 import { hasHelper, lastHealthLink } from '@/state/healthLink';
+import { isApp } from '@/state/native';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import { hoursText } from '@/ui/format';
 
@@ -78,8 +79,8 @@ export default function DayTiles({ dayKey, todayKey, targets, reloadToken = 0 }:
       {lacking.length > 0 && dayKey === todayKey && !cut && (
         <p data-testid="health-hint" className="text-xs text-slate-600 dark:text-slate-400">
           {hasHelper()
-            ? `Nothing read yet today${readOn ? `; last read ${readOn.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}. Opening the Food Diary Health app fills these in.`
-            : 'These fill in from Samsung Health. Open the Food Diary Health app once and answer Yes to its question here.'}
+            ? `Nothing read yet today${readOn ? `; last read ${readOn.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.${isApp() ? '' : ' Opening the Food Diary Health app fills these in.'}`
+            : isApp() ? 'These fill in from Samsung Health. Connect it in Settings.' : 'These fill in from Samsung Health. Open the Food Diary Health app once and answer Yes to its question here.'}
         </p>
       )}
       {more.length > 0 && (

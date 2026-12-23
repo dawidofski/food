@@ -2,8 +2,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { loadDatasetMeta, type DatasetMeta } from '@/data/foodRepository';
 import { clearApiKey, getApiKey, isAiSwitchedOn, isLabelPhotoSwitchedOn, maskKey, setAiSwitch, setApiKey, setLabelPhotoSwitch } from '@/state/aiSettings';
 import { backupStatus } from '@/state/fileBackup';
+import { appVersion, isApp, updatesUrl } from '@/state/native';
 import HealthConnectSource from '@/ui/components/HealthConnectSource';
 import HevySource from '@/ui/components/HevySource';
+import WidgetSettings from '@/ui/components/WidgetSettings';
 import SamsungSource from '@/ui/components/SamsungSource';
 import { BackupSettings, EraseSettings, StorageSettings } from './DataSettings';
 import ProfileSettings from './ProfileSettings';
@@ -29,7 +31,7 @@ export default function Settings({ onErased, onBroughtIn }: { onErased?: () => v
       <h1>Settings</h1>
       <section key={`apps-${version}`} aria-labelledby="apps-h" className="space-y-3">
         <h2 id="apps-h" className="text-lg font-semibold">Connected apps</h2>
-        <HealthConnectSource />
+        <HealthConnectSource onChanged={() => onBroughtIn?.()} />
         <HevySource onChanged={() => onBroughtIn?.()} />
         <SamsungSource onChanged={() => onBroughtIn?.()} />
       </section>
@@ -39,12 +41,18 @@ export default function Settings({ onErased, onBroughtIn }: { onErased?: () => v
         <StorageSettings />
       </Group>
       <Group title="AI for foods the app does not know"><AiSettings key={`ai-${version}`} /></Group>
+      {isApp() && <Group title="Widgets on your home screen"><WidgetSettings /></Group>}
       <Group title="Appearance"><ThemeSettings key={`theme-${version}`} /></Group>
       <Group title="Where the food figures come from">
         <DataSourceSettings />
         <BarcodeSettings />
       </Group>
       <Group title="Erase everything"><EraseSettings onErased={() => { refresh(); onErased?.(); }} /></Group>
+      {isApp() && (
+        <p className="px-4 pb-2 text-sm text-slate-600 dark:text-slate-400">
+          {`Version ${appVersion()}. `}<a className="underline" href={updatesUrl()} target="_blank" rel="noreferrer noopener">Look for a newer one</a>
+        </p>
+      )}
     </main>
   );
 }
@@ -83,7 +91,7 @@ function AiSettings() {
       setReplacing(false);
       setError(null);
     } catch {
-      setError('The key could not be saved: this browser is not allowing local storage.');
+      setError('The key could not be saved: this device is not allowing storage.');
     }
   };
 
@@ -93,7 +101,7 @@ function AiSettings() {
       setOn(next);
       setError(null);
     } catch {
-      setError('That could not be saved: this browser is not allowing local storage.');
+      setError('That could not be saved: this device is not allowing storage.');
     }
   };
 
@@ -133,7 +141,7 @@ function AiSettings() {
           <li>
             The AI never supplies nutrition and never picks a food. It only describes what your word means; the app then searches its own database, every number comes from that database, and you check the reading before anything is saved.
           </li>
-          <li>Your key stays in this browser only. It is not part of the app&rsquo;s code and is removed if you erase everything.</li>
+          <li>Your key stays on this device only. It is not part of the app&rsquo;s code and is removed if you erase everything.</li>
         </ul>
 
         {/*

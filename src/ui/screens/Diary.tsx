@@ -64,6 +64,7 @@ export default function Diary({
   reloadToken = 0,
   healthToken = 0,
   onDayShown,
+  onChanged,
   onAdd,
   onSupplements,
   onRewards,
@@ -81,6 +82,8 @@ export default function Diary({
   healthToken?: number;
   /** Told which day is on screen, so the log button adds to that day. Null for today, whichever day that is by then. */
   onDayShown?: (dayKey: string | null) => void;
+  /** Told when an entry or a figure of a day was changed here. */
+  onChanged?: () => void;
   /** Opens the log sheet for one meal of the day on screen. */
   onAdd?: (place: Place) => void;
   /** Opens the page where supplements are added. */
@@ -180,7 +183,7 @@ export default function Diary({
     return (
       <main className="mx-auto min-h-screen w-full max-w-xl p-4">
         {/* keyed by id: EntryDetail's form state is captured at mount, so another entry must remount it */}
-        <EntryDetail key={opened.id} entry={opened} deps={deps} onClose={() => setOpenId(null)} onChanged={(nextId) => { if (nextId !== undefined) setOpenId(nextId); setReload((n) => n + 1); }} />
+        <EntryDetail key={opened.id} entry={opened} deps={deps} onClose={() => setOpenId(null)} onChanged={(nextId) => { if (nextId !== undefined) setOpenId(nextId); setReload((n) => n + 1); onChanged?.(); }} />
       </main>
     );
   }
@@ -291,7 +294,7 @@ export default function Diary({
         <CheckInRow dayKey={dayKey} />
         <DayTiles dayKey={dayKey} todayKey={todayKey} targets={targets} reloadToken={reloadToken + healthToken + typed} />
         <DayWorkouts dayKey={dayKey} reloadToken={reloadToken + healthToken} {...(weightKg !== undefined ? { weightKg } : {})} />
-        <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => setTyped((n) => n + 1)} />
+        <DayHealthForm reloadToken={healthToken} dayKey={dayKey} profile={profile} now={now} onSaved={() => { setTyped((n) => n + 1); onChanged?.(); }} />
       </div>
     </main>
   );

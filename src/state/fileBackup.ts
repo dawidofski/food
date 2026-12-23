@@ -1,6 +1,8 @@
 import { deleteFileHandle, getFileHandle, putFileHandle, type StoredFileHandle } from '@/data/db';
 import { exportAll } from '@/data/exportImport';
 import { recordExportOffered } from '@/state/backupReminder';
+import { isAppFile, mayWriteAppFile, pickAppFile, writeAppFile } from '@/state/appFiles';
+import { isApp } from '@/state/native';
 
 /**
  * The automatic backup: one file on the device, overwritten with the latest diary, at most once a day.
@@ -25,10 +27,14 @@ import { recordExportOffered } from '@/state/backupReminder';
  *   background for a while. Re-granting needs a tap, which opening the app is not — so `backupOnOpen` reports a
  *   lapse rather than asking, and `backupStatus` exists so the screen can SHOW that lapse instead of leaving
  *   the owner to notice for himself that a date stopped moving.
+ *
+ * In the Android app the phone's own file window picks the file and the app writes to it (`appFiles.ts`). That leave does
+ * not lapse. The file is written in place, so a write cut short leaves a broken file there until the next one.
  */
 
 /** There is one automatic backup file, so one handle. */
 const HANDLE_ID = 'autoBackup';
+const SUGGESTED_NAME = 'food-diary-backup.json';
 
 /**
  * The seam to the store, the export and the clock, as every other part of this app has one.
@@ -71,8 +77,9 @@ type PickerWindow = Window & {
   showSaveFilePicker?: (o?: SavePickerOptions) => Promise<FileSystemFileHandle>;
 };
 
-/** True when this browser can write to a file the owner picks. Chrome 132+ on Android can; Firefox cannot. */
+/** True in the Android app, and when this browser can write to a file the owner picks. Chrome 132+ on Android can; Firefox cannot. */
 export function canWriteToAFile(): boolean {
+  if (isApp()) return true;
   return typeof window !== 'undefined' && typeof (window as PickerWindow).showSaveFilePicker === 'function';
 }
 
@@ -120,7 +127,8 @@ type PermissionCapable = FileSystemFileHandle & {
  * authority and throws `NotAllowedError` when it is not, so the owner is still told nothing was saved —
  * whereas guessing "denied" here would switch off a backup that in fact works.
  */
-async function mayWrite(handle: FileSystemFileHandle): Promise<boolean> {
+async function mayWrite(handle: StoredFileHandle['handle']): Promise<boolean> {
+  if (isAppFile(handle)) return mayWriteAppFile(handle).catch(() => true);
   const h = handle as PermissionCapable;
   if (typeof h.queryPermission !== 'function') return true;
   try {
@@ -131,7 +139,9 @@ async function mayWrite(handle: FileSystemFileHandle): Promise<boolean> {
 }
 
 /** Asks for write permission. Must be called from a tap: browsers refuse this without one. */
-async function askToWrite(handle: FileSystemFileHandle): Promise<boolean> {
+async function askToWrite(handle: StoredFileHandle['handle']): Promise<boolean> {
+  // The app cannot ask again for a file it has lost: another has to be chosen.
+  if (isAppFile(handle)) return false;
   const h = handle as PermissionCapable;
   if (typeof h.requestPermission !== 'function') return true;
   try {
@@ -153,7 +163,7 @@ const reasonOf = (err: unknown): string => {
     return 'that file is not there any more — it may have been moved or deleted';
   }
   if (err instanceof DOMException && err.name === 'NotAllowedError') {
-    return 'the browser did not allow the write';
+    return isApp() ? 'the phone did not allow the write' : 'the browser did not allow the write';
   }
   return 'the write did not finish';
 };
@@ -181,13 +191,17 @@ async function writeOnce(row: StoredFileHandle, deps: BackupDeps): Promise<Backu
   try {
     // Built BEFORE the file is opened for writing, deliberately: a failure here must not have touched the file.
     const blob = await deps.exportAll();
-    const w = await row.handle.createWritable();
-    try {
-      await w.write(blob);
-      await w.close();
-    } catch (err) {
-      await w.abort().catch(() => undefined);
-      throw err;
+    if (isAppFile(row.handle)) {
+      await writeAppFile(row.handle, await blob.text());
+    } else {
+      const w = await row.handle.createWritable();
+      try {
+        await w.write(blob);
+        await w.close();
+      } catch (err) {
+        await w.abort().catch(() => undefined);
+        throw err;
+      }
     }
     const at = deps.now();
     // Only here, and nowhere else: the bytes are in the file the owner chose.
@@ -253,23 +267,29 @@ export async function backupNow(deps: BackupDeps = defaultBackupDeps): Promise<B
  * reported as one. Call from a tap.
  */
 export async function chooseBackupFile(now: Date = new Date(), deps: BackupDeps = defaultBackupDeps): Promise<BackupState | undefined> {
-  const picker = (window as PickerWindow).showSaveFilePicker;
-  if (typeof picker !== 'function') return { state: 'unsupported' };
-  let handle: FileSystemFileHandle;
+  let handle: StoredFileHandle['handle'];
+  let name: string;
   try {
-    handle = await picker({
-      suggestedName: 'food-diary-backup.json',
-      types: [{ description: 'Food diary backup', accept: { 'application/json': ['.json'] } }],
-    });
+    if (isApp()) {
+      const f = await pickAppFile(SUGGESTED_NAME);
+      if (!f) return undefined;
+      ({ handle, name } = f);
+    } else {
+      const picker = (window as PickerWindow).showSaveFilePicker;
+      if (typeof picker !== 'function') return { state: 'unsupported' };
+      const f = await picker({ suggestedName: SUGGESTED_NAME, types: [{ description: 'Food diary backup', accept: { 'application/json': ['.json'] } }] });
+      handle = f;
+      name = f.name;
+    }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return undefined;
     return { state: 'failed', reason: reasonOf(err), name: '' };
   }
-  const row: StoredFileHandle = { id: HANDLE_ID, handle, name: handle.name, chosenAt: now.toISOString() };
+  const row: StoredFileHandle = { id: HANDLE_ID, handle, name, chosenAt: now.toISOString() };
   try {
     await deps.putHandle(row);
   } catch (err) {
-    return { state: 'failed', reason: reasonOf(err), name: handle.name };
+    return { state: 'failed', reason: reasonOf(err), name };
   }
   return write(row, deps);
 }

@@ -3,6 +3,7 @@ import { eraseEverything } from '@/data/db';
 import { importAll } from '@/data/exportImport';
 import { getLastExportAt } from '@/state/backupReminder';
 import { downloadBackup } from '@/state/exportDownload';
+import { isApp } from '@/state/native';
 import { persistenceState, type PersistenceState } from '@/state/persistentStorage';
 import AutoBackup from '@/ui/components/AutoBackup';
 
@@ -27,8 +28,8 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
 
   const doExport = async () => {
     try {
-      await downloadBackup();
-      setMessage({ kind: 'ok', text: 'Backup file created. Keep it somewhere outside this browser.' });
+      const made = await downloadBackup();
+      setMessage(made ? { kind: 'ok', text: isApp() ? 'Backup file saved where you chose.' : 'Backup file created. Keep it somewhere outside this browser.' } : null);
     } catch (err) {
       setMessage({ kind: 'error', text: `The backup could not be created: ${err instanceof Error ? err.message : 'unknown error'}.` });
     }
@@ -58,17 +59,20 @@ export function BackupSettings({ onImported }: { onImported: () => void }) {
     <section aria-labelledby="backup-h" className={section}>
       <h2 id="backup-h" className="text-lg font-semibold">Backup</h2>
       <p className="text-sm">
-        Everything is stored in this browser only, and a browser can clear its own storage. Export a file now and then and keep it
-        elsewhere. The file holds your diary (including deleted and corrected entries), your own foods, batches, saved meals, your
+        {isApp()
+          ? 'Everything is stored inside this app, on this phone only. Removing the app deletes it. '
+          : 'Everything is stored in this browser only, and a browser can clear its own storage. '}
+        Export a file now and then and keep it elsewhere. The file holds your diary (including deleted and corrected entries), your own foods, batches, saved meals, your
         daily health figures, your workouts and walks, your supplements and what you took, your profile and your settings. It does not include your DeepSeek or Hevy key.
       </p>
       <button type="button" onClick={() => void doExport()} className={btn}>Export everything</button>
       <p data-testid="last-copy" className="text-sm text-slate-700 dark:text-slate-300">
         {lastExport === null
-          ? 'No copy has been made from this browser yet. '
+          ? isApp() ? 'No copy has been made from this app yet. ' : 'No copy has been made from this browser yet. '
           : `A copy was last made on ${fmtDate(lastExport)}. `}
-        This records only that a file was built and handed to the browser: the app cannot tell whether it was saved,
-        where it went, or whether it is still there.
+        {isApp()
+          ? 'That is when the file was written. The app cannot tell whether it is still there.'
+          : 'This records only that a file was built and handed to the browser: the app cannot tell whether it was saved, where it went, or whether it is still there.'}
       </p>
 
       <AutoBackup />
@@ -140,6 +144,17 @@ export function StorageSettings() {
     unknown: 'This browser does not say whether it will keep this app’s data.',
   };
 
+  if (isApp()) {
+    return (
+      <section aria-labelledby="storage-h" className={section}>
+        <h2 id="storage-h" className="text-lg font-semibold">Where your diary is kept</h2>
+        <p className="text-sm">
+          Inside this app, on this phone. It is not in Chrome and not in your Google account. Removing the app, or clearing its
+          storage in the phone&rsquo;s Settings, deletes it. A backup file is the only copy that outlives the app.
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="storage-h" className={section}>
       <h2 id="storage-h" className="text-lg font-semibold">How this browser keeps your diary</h2>
@@ -173,7 +188,7 @@ export function EraseSettings({ onErased }: { onErased?: () => void }) {
       // Never reported as success: part of the data may still be here.
       setConfirming(false);
       setError(
-        `Erasing did not complete: ${err instanceof Error ? err.message : 'storage refused'}. Some of your data, such as your profile, may still be stored in this browser. Do not treat this device as clean.`,
+        `Erasing did not complete: ${err instanceof Error ? err.message : 'storage refused'}. Some of your data, such as your profile, may still be stored on this device. Do not treat this device as clean.`,
       );
     } finally {
       setBusy(false);

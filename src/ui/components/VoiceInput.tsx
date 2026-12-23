@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isApp } from '@/state/native';
 import { canListen, listen, setVoiceLang, voiceLang, type VoiceLang } from '@/state/speech';
 
 /**
@@ -63,7 +64,9 @@ export default function VoiceInput({ text, onText }: { text: string; onText: (te
       {note !== null && <p role="alert" className="text-sm">{note}</p>}
       {used && (
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          Your browser&rsquo;s speech service turns the sound into words (in Chrome that is Google) and needs a connection.
+          {isApp()
+            ? 'Your phone’s speech service turns the sound into words. On most phones that is Google’s, and it may need a connection.'
+            : 'Your browser’s speech service turns the sound into words (in Chrome that is Google) and needs a connection.'}{' '}
           This app only gets the words. Check them, then press Log.
         </p>
       )}

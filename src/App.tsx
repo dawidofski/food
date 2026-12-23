@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getProfile, isDbBlocked, onDbBlocked } from '@/data/db';
 import { backupOnOpen } from '@/state/fileBackup';
+import { onApp } from '@/state/native';
 import { isSetupSkipped, skipSetup } from '@/state/setup';
 import FirstRun from '@/ui/screens/FirstRun';
 import Diary from '@/ui/screens/Diary';
@@ -13,6 +14,7 @@ import type { Outcome, Place } from '@/state/useEntryFlow';
 import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
 import LogOverlay from '@/ui/components/LogOverlay';
 import LoggedToast from '@/ui/components/LoggedToast';
+import { refreshWidgets } from '@/ui/widgetDay';
 import NavIcon, { type NavIconName } from '@/ui/components/NavIcon';
 
 type Tab = 'diary' | 'trends' | 'food' | 'settings';
@@ -112,6 +114,26 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', look);
   }, [setup]);
 
+  /** Bumped when something on the day was changed from the diary itself. */
+  const [changed, setChanged] = useState(0);
+  // The widgets on an Android home screen repeat the diary: after every change, and once more on leaving the app.
+  useEffect(() => {
+    if (setup === 'loading') return;
+    const send = () => void refreshWidgets().catch(() => undefined);
+    send();
+    const onHide = () => { if (document.visibilityState === 'hidden') send(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [setup, loggedAt, broughtIn, changed, tab]);
+
+  // A widget's button, or the icon's own menu, pressed while the app is already open. What is being typed is left alone.
+  const fromOutside = useRef<(what: unknown) => void>(() => undefined);
+  fromOutside.current = (what) => {
+    if (setup !== 'done' || logOpen) return;
+    openLog('', { dayKey: localDayKey(new Date()) }, what === 'scan');
+  };
+  useEffect(() => onApp('do', (what) => fromOutside.current(what)), []);
+
   const asked = useRef<'log' | 'scan' | null | undefined>(undefined);
   useEffect(() => {
     if (asked.current === undefined) asked.current = askedFor();
@@ -123,7 +145,7 @@ export default function App() {
 
   if (setup === 'loading') return null;
   if (setup === 'needed') {
-    return <FirstRun onDone={() => setSetup('done')} onSkip={() => { skipSetup(); setSetup('done'); }} />;
+    return <FirstRun onDone={() => setSetup('done')} onSkip={() => { skipSetup(); setSetup('done'); }} onBroughtOver={() => { skipSetup(); setSetup('done'); }} />;
   }
 
   // Not over Settings: that screen holds erase, export and the profile, and a button offering to add food has no
@@ -138,7 +160,7 @@ export default function App() {
         </p>
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
-      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
+      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onDayShown={setDiaryDay} onChanged={() => setChanged((n) => n + 1)} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
       {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => setTab('settings')} />}
       {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (

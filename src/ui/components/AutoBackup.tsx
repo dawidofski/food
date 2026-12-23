@@ -9,6 +9,7 @@ import {
   type BackupState,
   type BackupStatus,
 } from '@/state/fileBackup';
+import { isApp } from '@/state/native';
 
 /**
  * The automatic backup, as the owner sees it: pick one file, and the app overwrites it with the latest diary
@@ -54,7 +55,7 @@ export default function AutoBackup({ deps = defaultBackupDeps }: { deps?: Backup
     if (r === undefined) return; // The picker was closed without choosing. Not an error, so nothing is said.
     if (r.state === 'written') setNote({ kind: 'ok', text: `Saved to ${r.name}.` });
     else if (r.state === 'needs-permission') {
-      setNote({ kind: 'error', text: `This browser would not let the app write to ${r.name}. Nothing was saved.` });
+      setNote({ kind: 'error', text: isApp() ? `${r.name} cannot be written to any more. Nothing was saved. Choose where to save it again.` : `This browser would not let the app write to ${r.name}. Nothing was saved.` });
     } else if (r.state === 'failed') setNote({ kind: 'error', text: `Nothing was saved: ${r.reason}.` });
     else if (r.state === 'off') setNote({ kind: 'error', text: 'No file is set up, so nothing was saved.' });
     else if (r.state === 'unsupported') setNote({ kind: 'error', text: 'This browser cannot write to a file you choose.' });
@@ -104,9 +105,10 @@ export default function AutoBackup({ deps = defaultBackupDeps }: { deps?: Backup
           {busy ? 'Saving…' : 'Choose where to save it'}
         </button>
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          Put it somewhere outside this browser — your Downloads folder, or a folder that syncs to Drive. A copy
-          kept inside the browser is gone with everything else if the browser clears its storage. Remember that
-          the file holds your profile too: your height, date of birth, sex and weight log.
+          {isApp()
+            ? 'Your Downloads folder will do. It stays there if this app is removed; on a new phone you would have to bring it over yourself. '
+            : 'Put it somewhere outside this browser — your Downloads folder, or a folder that syncs to Drive. A copy kept inside the browser is gone with everything else if the browser clears its storage. '}
+          Remember that the file holds your profile too: your height, date of birth, sex and weight log.
         </p>
         {/* Also here: stopping lands on this view, and the sentence saying the file was left alone belongs with it. */}
         {alert}
@@ -129,16 +131,17 @@ export default function AutoBackup({ deps = defaultBackupDeps }: { deps?: Backup
 
       {status.kind === 'blocked' ? (
         <p data-testid="auto-backup-blocked" className="text-sm text-red-800 dark:text-red-300">
-          It is not running now. This browser is asking to be allowed again before the app may write to that
-          file, and it cannot ask you while it is only being opened. Tap <strong>Back up now</strong> to allow it
-          and save straight away.
+          {isApp()
+            ? <>It is not running now. That file cannot be written to any more; it may have been moved or deleted. Tap <strong>Use a different file</strong> to choose where to save from now on.</>
+            : <>It is not running now. This browser is asking to be allowed again before the app may write to that
+              file, and it cannot ask you while it is only being opened. Tap <strong>Back up now</strong> to allow it
+              and save straight away.</>}
         </p>
       ) : (
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          This is a completed write, not a file handed to the browser: the app waited for it to finish. It
-          happens when you open the app and a day has passed — nothing can run while the app is closed, so if
-          you do not open it for a week, the file stays a week old. Chrome may also ask to be allowed again
-          after a while, and this will say so when it does.
+          {isApp()
+            ? 'The app waited for that write to finish. It happens when you open the app and a day has passed, so if you do not open it for a week, the file stays a week old.'
+            : 'This is a completed write, not a file handed to the browser: the app waited for it to finish. It happens when you open the app and a day has passed — nothing can run while the app is closed, so if you do not open it for a week, the file stays a week old. Chrome may also ask to be allowed again after a while, and this will say so when it does.'}
         </p>
       )}
 

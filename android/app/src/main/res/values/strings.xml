@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Food Diary Health</string>
-    <string name="why">This app reads your steps, sleep, walks and workouts, energy, heart rate and body measurements from Health Connect for the last 30 days, and opens Food Diary with them.\n\nIt cannot use the internet and changes nothing in Health Connect. The figures go to Food Diary in your browser, on this phone.</string>
-    <string name="allow">Continue</string>
-    <string name="settings">Open Health Connect</string>
-    <string name="refused">Without permission there is nothing to read. If Android no longer asks, open Health Connect, App permissions, Food Diary Health, and allow it there.</string>
-    <string name="unavailable">Health Connect is not available on this phone.</string>
-    <string name="needs_update">Health Connect needs to be installed or updated first.</string>
-    <string name="failed">Health Connect could not be read just now. Try again.</string>
-    <string name="no_browser">No browser was found to open Food Diary with.</string>
-    <string name="reading">Reading Health Connect…</string>
+    <string name="app_name">Food Diary</string>
+    <string name="why">Food Diary reads your steps, sleep, walks and workouts, energy, heart rate and body measurements from Health Connect for the last 30 days, and shows them beside what you eat.\n\nThey are kept in the app, on this phone, and are not sent anywhere. The app changes nothing in Health Connect.</string>
+    <string name="log">Add food</string>
+    <string name="scan">Scan a barcode</string>
+    <string name="widget_day">Whole day</string>
+    <string name="widget_day_about">What is left today, protein, carbs, fat and your score, with a button to add food</string>
+    <string name="widget_strip">Slim strip</string>
+    <string name="widget_strip_about">What is left today, by meal, and your score</string>
+    <string name="widget_empty">Open Food Diary once to start</string>
 </resources>

@@ -35,7 +35,7 @@ export default function GoalForm({ goals, profile, today, onSaved }: { goals: Go
     try {
       setGoals(next);
     } catch {
-      return bad('That could not be saved: this browser is not allowing local storage.');
+      return bad('That could not be saved: this device is not allowing storage.');
     }
     onSaved(next);
     setNote({ bad: false, text: 'Saved.' });

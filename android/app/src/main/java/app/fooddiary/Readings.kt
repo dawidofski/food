@@ -1,6 +1,5 @@
-package app.fooddiary.health
+package app.fooddiary
 
-import android.util.Base64
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.aggregate.AggregationResult
@@ -129,18 +128,23 @@ suspend fun readHealth(client: HealthConnectClient, granted: Set<String>, today:
         }
     }
 
-    records(SleepSessionRecord::class).groupBy { dayOf(it.endTime, it.endZoneOffset) }.forEach { (d, sleeps) ->
-        val night = sleeps.maxBy(::minutesAsleep)
+    val sleeps = records(SleepSessionRecord::class)
+    sleeps.groupBy { dayOf(it.endTime, it.endZoneOffset) }.forEach { (d, ended) ->
+        val night = ended.maxBy(::minutesAsleep)
         if (minutesAsleep(night) <= 0) return@forEach
         put(d, "sleepMinutes", minutesAsleep(night))
         minutesIn(night, setOf(SleepSessionRecord.STAGE_TYPE_DEEP)).takeIf { it > 0 }?.let { put(d, "deepMinutes", it) }
         minutesIn(night, setOf(SleepSessionRecord.STAGE_TYPE_REM)).takeIf { it > 0 }?.let { put(d, "remMinutes", it) }
     }
 
+    /** What was measured before midnight in a sleep belongs to the morning it ended, as the sleep itself does. */
+    fun morningOf(at: Instant, offset: ZoneOffset?): LocalDate =
+        sleeps.firstOrNull { at >= it.startTime && at < it.endTime }?.let { dayOf(it.endTime, it.endZoneOffset) } ?: dayOf(at, offset)
+
     // Read several times a day: the average. Taken now and then: the last one of the day.
-    records(HeartRateVariabilityRmssdRecord::class).groupBy { dayOf(it.time, it.zoneOffset) }
+    records(HeartRateVariabilityRmssdRecord::class).groupBy { morningOf(it.time, it.zoneOffset) }
         .forEach { (d, r) -> put(d, "hrvMs", Math.round(r.map { it.heartRateVariabilityMillis }.average())) }
-    records(OxygenSaturationRecord::class).groupBy { dayOf(it.time, it.zoneOffset) }
+    records(OxygenSaturationRecord::class).groupBy { morningOf(it.time, it.zoneOffset) }
         .forEach { (d, r) -> put(d, "spo2Pct", oneDecimal(r.map { it.percentage.value }.average())) }
     records(BloodPressureRecord::class).sortedBy { it.time }.forEach {
         val d = dayOf(it.time, it.zoneOffset)
@@ -209,10 +213,4 @@ private fun timeIn(sorted: List<Pair<Instant, Instant>>, from: Instant, to: Inst
         if (end > start) { sum += Duration.between(start, end); upTo = end }
     }
     return sum
-}
-
-/** The figures go after the `#`, which a browser keeps to itself and never sends to a server. */
-fun diaryAddress(token: String, readings: JSONObject): String {
-    val body = Base64.encodeToString(readings.toString().toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-    return "${BuildConfig.APP_URL}#health=$token.$body"
 }

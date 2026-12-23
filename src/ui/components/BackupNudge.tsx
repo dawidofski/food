@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { countActiveEntries } from '@/data/db';
 import { dismissNudge, isBackupNudgeDue } from '@/state/backupReminder';
 import { downloadBackup } from '@/state/exportDownload';
+import { isApp } from '@/state/native';
 
 /**
  * A reminder, on the diary, that this is the only copy.
@@ -50,8 +51,7 @@ export default function BackupNudge({
     setBusy(true);
     setError(null);
     try {
-      await downloadBackup(now());
-      setDue(false);
+      if (await downloadBackup(now())) setDue(false);
     } catch (err) {
       setError(`The copy could not be created: ${err instanceof Error ? err.message : 'unknown error'}.`);
     } finally {
@@ -69,8 +69,9 @@ export default function BackupNudge({
         Make a copy of this diary
       </h2>
       <p className="text-sm text-slate-900 dark:text-slate-100">
-        It is stored only in this browser. Clearing the browser&rsquo;s site data deletes it, and a phone browser may
-        do that by itself when the app goes unused. A copy is the only way back.
+        {isApp()
+          ? 'It is stored only in this app on this phone. Removing the app deletes it, and so does losing the phone. A copy is the only way back.'
+          : 'It is stored only in this browser. Clearing the browser’s site data deletes it, and a phone browser may do that by itself when the app goes unused. A copy is the only way back.'}
       </p>
       <div className="flex flex-wrap gap-2">
         <button

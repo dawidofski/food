@@ -4,5 +4,5 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "food-diary-health"
+rootProject.name = "food-diary"
 include(":app")
