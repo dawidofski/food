@@ -10,6 +10,6 @@
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
     <application>
         <activity android:name=".SeedActivity" android:exported="true" />
-        <activity android:name=".WidgetsActivity" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.DayNight.NoActionBar" />
+        <activity android:name=".WidgetsActivity" android:exported="true" android:theme="@style/App" />
     </application>
 </manifest>
