@@ -140,6 +140,34 @@ describe('Samsung Health', () => {
       expect(localStorage.getItem('fd.healthLink.last')).toBeNull();
     }
   });
+  test('a night that is missing says why, and the button that fixes it works', async () => {
+    const day = (date: string, more = {}) => ({ date, steps: 8000, ...more });
+    const today = localDayKey(new Date());
+    const gives = (r: object) => { answers['health.read'] = () => ({ state: 'read', readings: { ...readings(), ...r } }); };
+    gives({ days: [day(today)], no: ['sleep'] });
+    await connectHealth();
+    render(<App />);
+    const card = await screen.findByTestId('no-sleep', {}, { timeout: 8000 });
+    expect(card.textContent).toMatch(/Food Diary is not allowed to read your sleep yet/);
+    expect(screen.queryByText(/Samsung Health had shared no sleep/)).toBeNull();
+    // Android no longer asks: its own page opens, and that is said.
+    fireEvent.click(screen.getByRole('button', { name: 'Allow sleep' }));
+    await screen.findByText(/Switch on Sleep for Food Diary there/);
+    expect(of('health.settings')).toHaveLength(1);
+    // Allowed, but Samsung Health passed no sleep on.
+    gives({ days: [day(today)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await screen.findByText(/Health Connect holds none for the last 30 days/);
+    expect(screen.queryByRole('button', { name: 'Allow sleep' })).toBeNull();
+    // Nights before this one.
+    gives({ days: [day('2026-01-02', { sleepMinutes: 400 }), day(today)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await screen.findByText(/This night has not come through yet/);
+    gives({ days: [day(today, { sleepMinutes: 450 })] });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.getByTestId('sleep').textContent).toMatch(/7 h 30 min/));
+    expect(screen.queryByTestId('no-sleep')).toBeNull();
+  }, 20000);
   test('stopping is an answer: the question does not come back', () => {
     disconnectHealth();
     expect(saidLater()).toBe(true);

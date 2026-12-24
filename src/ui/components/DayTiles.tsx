@@ -6,7 +6,7 @@ import type { Targets } from '@/types/profile';
 import type { HealthDay } from '@/types/health';
 import type { DayHealth } from '@/state/dayHealth';
 import { getGoals } from '@/state/goals';
-import { hasHelper, lastHealthLink } from '@/state/healthLink';
+import { hasHelper, lastHealthLink, whyNoSleep } from '@/state/healthLink';
 import { isApp } from '@/state/native';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import { hoursText } from '@/ui/format';
@@ -45,7 +45,9 @@ const readAt = (): Date | undefined => { const t = lastHealthLink(); return t ==
 /** Why a day has no steps or no night yet, or nothing when there is nothing to say. */
 function healthHint(health: DayHealth, todayKey: string): string | undefined {
   const d = health.day;
-  const lacking = [...(d?.steps === undefined ? ['steps'] : []), ...(d?.sleepMinutes === undefined && d?.sleepScore === undefined ? ['sleep'] : [])];
+  // Today's missing night has a card of its own in the app, which knows why.
+  const saidElsewhere = isApp() && health.key === todayKey && whyNoSleep() !== null;
+  const lacking = [...(d?.steps === undefined ? ['steps'] : []), ...(!saidElsewhere && d?.sleepMinutes === undefined && d?.sleepScore === undefined ? ['sleep'] : [])];
   if (lacking.length === 0) return undefined;
   const at = readAt();
   // Read on this very day, so its figures are only up to then.

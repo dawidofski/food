@@ -30,8 +30,9 @@ export type HealthLink = HealthReadings & { token: string };
 const PAIRED = lsKey('healthLink.paired');
 const LAST = lsKey('healthLink.last');
 const REFUSED = lsKey('healthLink.refused');
+const NIGHT = lsKey('healthLink.night');
 /** True of this phone only: a restored backup must not say a helper is connected that was never installed here. */
-export const HEALTH_LINK_LS = [PAIRED, LAST, REFUSED];
+export const HEALTH_LINK_LS = [PAIRED, LAST, REFUSED, NIGHT];
 const MARK = '#health=';
 /** The helper sends thirty days. Anything much longer is not from it. */
 const MAX_ROWS = 100;
@@ -50,11 +51,21 @@ export const hasHelper = (): boolean => read(PAIRED) !== null;
 export const lastHealthLink = (): string | null => read(LAST);
 /** What the helper was not allowed to read the last time it sent anything. */
 export const refusedKinds = (): HealthKind[] => kindsIn((read(REFUSED) ?? '').split(','));
+/**
+ * Why a night may be missing after the last reading: this app may not read sleep, none was there for the last 30 days, or
+ * there were nights before. Null when nothing has been read.
+ */
+export function whyNoSleep(): 'refused' | 'none' | 'earlier' | null {
+  const night = read(NIGHT);
+  if (night === null) return null;
+  return refusedKinds().includes('sleep') ? 'refused' : night === '' ? 'none' : 'earlier';
+}
 export const pairWith = (token: string): void => localStorage.setItem(PAIRED, token);
 /** Forgets which app was connected, so the next one to send anything is asked about again. The figures and the time of the last reading stay. */
 export function unpair(): void {
   localStorage.removeItem(PAIRED);
   localStorage.removeItem(REFUSED);
+  localStorage.removeItem(NIGHT);
 }
 
 const KINDS: HealthKind[] = ['steps', 'sleep', 'weight', 'exercise', 'energy', 'heart', 'body'];
@@ -173,6 +184,7 @@ export async function applyHealthLink(link: HealthReadings): Promise<{ needsProf
   if (link.activities.length > 0) await putActivities(link.activities);
   await addNewWeights(link.weights);
   localStorage.setItem(REFUSED, link.refused.join(','));
+  localStorage.setItem(NIGHT, link.days.filter((d) => d.sleepMinutes !== undefined).map((d) => d.date).sort().pop() ?? '');
   localStorage.setItem(LAST, new Date().toISOString());
   return { needsProfile: link.weights.length > 0 && (await getProfile()) === null };
 }

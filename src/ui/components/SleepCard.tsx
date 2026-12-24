@@ -1,5 +1,8 @@
 import type { DayHealth } from '@/state/dayHealth';
+import { whyNoSleep } from '@/state/healthLink';
+import { isApp } from '@/state/native';
 import EnergyLine from '@/ui/components/EnergyLine';
+import NoSleep from '@/ui/components/NoSleep';
 import { bedText, clockText, hoursText } from '@/ui/format';
 
 const STAGES = [
@@ -9,11 +12,22 @@ const STAGES = [
   { key: 'awakeMinutes', name: 'Awake', color: 'var(--awake)' },
 ] as const;
 
-/** The night that ended on the day: how long, from when to when, in which stages, and the energy it left. */
-export default function SleepCard({ health }: { health: DayHealth }) {
+/**
+ * The night that ended on the day: how long, from when to when, in which stages, and the energy it left. Without one, the
+ * app says why for today, when it is given `onRead`.
+ */
+export default function SleepCard({ health, onRead }: { health: DayHealth; onRead?: () => void }) {
   const d = health.day;
   const slept = d?.sleepMinutes;
-  if (slept === undefined && d?.sleepScore === undefined) return null;
+  if (slept === undefined && d?.sleepScore === undefined) {
+    if (!onRead || !isApp() || whyNoSleep() === null) return null;
+    return (
+      <section aria-labelledby="sleep-h" data-testid="sleep" className="space-y-3 card">
+        <h2 id="sleep-h" className="text-base font-semibold">Sleep</h2>
+        <NoSleep onRead={onRead} />
+      </section>
+    );
+  }
   const stages = STAGES.flatMap((s) => (d?.[s.key] === undefined ? [] : [{ ...s, minutes: d[s.key]! }]));
   const all = stages.reduce((n, s) => n + s.minutes, 0);
   return (

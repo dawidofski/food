@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { connectHealth, disconnectHealth, isConnected, openHealthSettings, readHealth, type HealthRead } from '@/state/healthApp';
-import { lastHealthLink, refusedKinds } from '@/state/healthLink';
+import { lastHealthLink, refusedKinds, whyNoSleep } from '@/state/healthLink';
 import { HEALTH_SAYS, healthProblem } from './AppHealthPrompt';
+import NoSleep from './NoSleep';
 
 const NAME: Record<string, string> = { heart: 'heart rate', energy: 'energy burned', exercise: 'walks and workouts', body: 'body measurements' };
 const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-sm disabled:opacity-50';
@@ -37,6 +38,7 @@ export default function AppHealthSource({ onChanged }: { onChanged: () => void }
         <>
           <p className="text-sm">{`Connected. ${read}What is new comes in each time you open the app.`}</p>
           {refused.length > 0 && <p data-testid="refused-kinds" className="text-sm">{`Not allowed yet: ${refused.join(', ')}.`}</p>}
+          {whyNoSleep() === 'none' && <NoSleep onRead={onChanged} />}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} className={btn} onClick={() => void run(() => readHealth(true))}>{busy ? 'Reading…' : 'Read now'}</button>
             <button type="button" disabled={busy} className={btn} onClick={() => void run(connectHealth)}>Reconnect</button>

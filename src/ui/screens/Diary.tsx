@@ -72,6 +72,7 @@ export default function Diary({
   onAdd,
   onSupplements,
   onRewards,
+  onHealthRead,
 }: {
   deps?: FlowDeps;
   /**
@@ -82,6 +83,8 @@ export default function Diary({
    * reads "Nothing logged on this day" about food that is already saved.
    */
   reloadToken?: number;
+  /** Health figures were read from here, so `healthToken` has to go up. */
+  onHealthRead?: () => void;
   /** Bumped when health figures or workouts were brought in. */
   healthToken?: number;
   /** Told which day is on screen, so the log button adds to that day. Null for today, whichever day that is by then. */
@@ -315,7 +318,7 @@ export default function Diary({
           <DayWorkouts health={health} {...(weightKg !== undefined ? { weightKg } : {})} />
         </div>
       )}
-      {health && <SleepCard health={health} />}
+      {health && <SleepCard health={health} {...(dayKey === todayKey && onHealthRead ? { onRead: onHealthRead } : {})} />}
     </main>
   );
 }
