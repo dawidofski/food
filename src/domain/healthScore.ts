@@ -137,6 +137,7 @@ function weightPoints(w: NonNullable<TotalInput['weight']>): number | undefined 
 /**
  * The day as a whole: the plain average of its parts, each out of 100, as Life's Essential 8 averages its own. The
  * person's goals decide what steps, training and weight are held against; without one, the published figures above do.
+ * Training and weight look back over earlier days, so on their own they say nothing about this one and give no score.
  */
 export function totalScore(i: TotalInput): TotalScore | undefined {
   const p = (id: DayPartId, points: number | undefined): DayPart => ({ id, ...(points !== undefined ? { points: Math.round(points) } : {}) });
@@ -148,5 +149,5 @@ export function totalScore(i: TotalInput): TotalScore | undefined {
     ...(i.weight ? [p('weight', weightPoints(i.weight))] : []),
   ];
   const known = parts.filter((x) => x.points !== undefined);
-  return known.length === 0 ? undefined : { score: Math.round(known.reduce((n, x) => n + x.points!, 0) / known.length), parts };
+  return !known.some((x) => x.id === 'food' || x.id === 'sleep' || x.id === 'steps') ? undefined : { score: Math.round(known.reduce((n, x) => n + x.points!, 0) / known.length), parts };
 }

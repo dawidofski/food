@@ -43,8 +43,13 @@ describe('the day score', () => {
     expect(totalScore({ stepGoal: 8000 })).toBeUndefined();
     expect(totalScore({ food: 60, stepGoal: 8000 })!.score).toBe(60);
   });
+  test('training and weight look back, so without anything of the day itself there is no score', () => {
+    const back = { stepGoal: 8000, week: { minutes: 300, workouts: 5 }, weight: { trend: { kind: 'losing', kgPerWeek: 0.2 } as never, targetKg: 80, nowKg: 85 } };
+    expect(totalScore(back)).toBeUndefined();
+    expect(totalScore({ ...back, sleepMinutes: 390 })!.score).toBe(90);
+  });
   test('the weight counts only with a goal: towards it is full, away is none, near it is full', () => {
-    const at = (kind: 'losing' | 'gaining' | 'holding', nowKg: number) => totalScore({ stepGoal: 8000, weight: { trend: { kind, kgPerWeek: 0.2 } as never, targetKg: 80, nowKg } })!.score;
+    const at = (kind: 'losing' | 'gaining' | 'holding', nowKg: number) => totalScore({ steps: 8000, stepGoal: 8000, weight: { trend: { kind, kgPerWeek: 0.2 } as never, targetKg: 80, nowKg } })!.parts.find((p) => p.id === 'weight')!.points;
     expect([at('losing', 85), at('gaining', 85), at('holding', 85), at('gaining', 80.6)]).toEqual([100, 0, 50, 100]);
   });
   test('the published steps of sleep and exercise', () => {
