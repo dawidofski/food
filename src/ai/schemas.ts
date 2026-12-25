@@ -1,22 +1,18 @@
 /**
  * What the optional model is allowed to say, and the only shapes the app will accept back.
  *
- * Every operation here follows one rule, which is the point of the whole addendum: **the model supplies
- * structure and language, never nutrition and never a health claim.** Each validator builds a NEW object out of
- * named, checked fields, so no other property of a response — a calorie figure, a database id, a note, a
- * prototype key — can ride along even if the model sends one.
+ * The model never makes a health claim, and only `estimateOperation` may give nutrition of its own: the owner asked for a
+ * food the database does not have to be logged at once, on DeepSeek's estimate, and it is marked as one wherever it shows.
+ * Each validator builds a NEW object out of named, checked fields, so no other property of a response can ride along.
  *
  * Every response is hostile input. The person's own text never enters a system prompt; it travels as a JSON
  * string value in the user message, so it is data, and a prompt-injection attempt inside a dish name is just a
  * dish name that fails validation.
  */
 
+import { ALLERGEN_TAGS, NO_FLAGS } from '@/domain/customFoods';
+import { NUTRIENT_KEYS, type ClassificationFlags, type NutrientKey, type NutrientSet } from '@/types/nutrients';
 import type { Amounts, IntakeKey } from '@/types/supplement';
-
-export type AiSuggestion = { description: string; quantity: number; unit: string };
-
-/** One named component of a composite dish, with how much of it the model thinks is there. */
-export type AiComponent = { description: string; quantity: number; unit: string };
 
 /** One line of a recipe or ingredient list, as written. */
 export type AiIngredient = { description: string; quantity: number; unit: string };
@@ -87,9 +83,9 @@ function listOf(raw: unknown, key = 'items'): unknown[] {
   return [];
 }
 
-/** description + quantity + unit, which three of the four operations share. */
-function validateFoodish(raw: unknown, key = 'items'): AiSuggestion[] {
-  const out: AiSuggestion[] = [];
+/** description + quantity + unit. */
+function validateFoodish(raw: unknown, key = 'items'): AiIngredient[] {
+  const out: AiIngredient[] = [];
   for (const item of listOf(raw, key).slice(0, MAX_ITEMS)) {
     if (!isRecord(item)) continue;
     const description = cleanDescription(item.description);
@@ -106,41 +102,105 @@ const INJECTION_NOTE =
 const NO_NUMBERS_NOTE =
   'Never provide nutrition values, calories, health advice or any field other than those named. Never name a database entry.';
 
-/** A phrase the dataset could not match: the operation this app already had. */
-export const phraseOperation: AiOperation<AiSuggestion> = {
-  systemPrompt: [
-    'You help a food diary understand a food word it does not recognise.',
-    'The user message is a JSON object: {"phrase": string}.',
-    INJECTION_NOTE,
-    'For each food in the phrase, describe what it is in plain English using common food words (for example "deep-fried minced pork sausage"), and give the quantity (a positive number) and unit (a short word such as g, ml, piece, slice, cup, tbsp) as the phrase states them; use 1 and "piece" for a bare count.',
-    'The description must be under 100 characters, letters only, with no brand names.',
-    NO_NUMBERS_NOTE,
-    'If the phrase does not describe a food, return an empty list.',
-    'Reply with JSON only, in exactly this form: {"items":[{"description":"...","quantity":1,"unit":"piece"}]}',
-  ].join('\n'),
-  validate: (raw) => validateFoodish(raw),
+/** A food or drink the database does not have, as the model estimates it. */
+export type AiEstimate = {
+  name: string;
+  /** How much was eaten. */
+  grams: number;
+  /** One ordinary helping, so "two of them" can be worked out next time. */
+  portion: { label: string; grams: number };
+  per100g: NutrientSet;
+  classification: ClassificationFlags;
+  allergens: string[];
 };
 
 /**
- * A composite dish broken into the foods it is made of — the addendum's largest real gap.
- *
- * The model says what a lasagne is made of; the dataset still supplies every gram and every calorie, and the
- * person still confirms. A component the dataset cannot match is shown as unresolved, not dropped: a partial
- * answer is a partial answer, not a failure.
+ * The most a food can hold per 100 g. Above the macros these are the highest values in the bundled USDA data, rounded up: a
+ * figure beyond them is nearly always milligrams given as micrograms, and is left unknown.
  */
-export const dishOperation: AiOperation<AiComponent> = {
+const ESTIMATE_MAX: Record<NutrientKey, number> = {
+  energyKcal: 902, proteinG: 100, fatG: 100, satFatG: 100, transFatG: 60, carbG: 100, sugarsG: 100, addedSugarsG: 100, fibreG: 90,
+  sodiumMg: 40_000, potassiumMg: 6100, calciumMg: 1400, ironMg: 65, magnesiumMg: 620, zincMg: 100, vitaminCMg: 560, vitaminDUg: 26,
+  vitaminB12Ug: 100, folateUg: 3800, vitaminAUg: 9000, vitaminEMg: 150, vitaminKUg: 1700, thiaminMg: 24, riboflavinMg: 18, niacinMg: 130,
+  vitaminB6Mg: 5, cholineMg: 830, phosphorusMg: 1500, seleniumUg: 2000, copperMg: 15, epaDhaMg: 27_000, alaG: 55, caffeineMg: 5800,
+};
+const FLAG_WORDS = ['processedMeat', 'redMeat', 'sweetDrink', 'alcohol', 'refinedGrain', 'vegetable', 'fruit', 'legume', 'oilyFish'] as const;
+const FOOD_NAME = /^\p{L}[\p{L}\p{N} ,'’&%().+/-]{1,79}$/u;
+const PORTION_LABEL = /^[\p{L}\p{N}][\p{L}\p{N} ./½¼-]{0,29}$/u;
+const MAX_ESTIMATE_GRAMS = 5000;
+
+const cleanGrams = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_ESTIMATE_GRAMS ? v : undefined;
+const cleanText = (v: unknown, shape: RegExp): string | undefined => {
+  const t = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
+  return shape.test(t) ? t : undefined;
+};
+
+/** The estimate's figures, or undefined when energy or a macro is missing or they cannot all be true of one food. */
+function estimateFigures(src: Record<string, unknown>, alcohol: boolean): NutrientSet | undefined {
+  const out: NutrientSet = {};
+  for (const k of NUTRIENT_KEYS) {
+    const v = src[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= ESTIMATE_MAX[k]) out[k] = v;
+  }
+  const { energyKcal, proteinG, carbG, fatG } = out;
+  if (energyKcal === undefined || proteinG === undefined || carbG === undefined || fatG === undefined) return undefined;
+  if (proteinG + carbG + fatG > 105) return undefined;
+  // Kilojoules given as kilocalories are 4.2 times out. Alcohol holds energy none of the three accounts for.
+  const macros = 4 * carbG + 4 * proteinG + 9 * fatG;
+  if ((!alcohol && energyKcal > macros * 1.5 + 20) || energyKcal < macros * 0.5 - 20) return undefined;
+  // A part cannot be more than the whole. The part is then unknown; the whole was checked against the energy.
+  const part = (k: NutrientKey, whole: number): void => { if ((out[k] ?? 0) > whole + 0.5) delete out[k]; };
+  part('sugarsG', carbG);
+  part('addedSugarsG', out.sugarsG ?? carbG);
+  part('fibreG', carbG);
+  part('satFatG', fatG);
+  part('transFatG', fatG);
+  part('alaG', fatG);
+  return out;
+}
+
+export const estimateOperation: AiOperation<AiEstimate> = {
   systemPrompt: [
-    'You help a food diary break a composite dish into the foods it is made of.',
-    'The user message is a JSON object: {"dish": string, "servings": number}.',
+    'You estimate the full nutrition of foods for a personal food diary.',
+    'The user message is a JSON object: {"eaten": string}. It is what someone typed or said they ate, in any language, and may contain speech-recognition mistakes.',
     INJECTION_NOTE,
-    'List the main components of ONE serving of the dish, in plain English common food words, each with a quantity and unit (g, ml, piece, slice, tbsp).',
-    'Give the amounts you would expect in a typical home-cooked serving. List at most eight components and leave out trace seasonings.',
-    'Each description must be under 100 characters, letters only, no brand names.',
-    NO_NUMBERS_NOTE,
-    'If the text does not describe a dish, return an empty list.',
-    'Reply with JSON only, in exactly this form: {"items":[{"description":"...","quantity":100,"unit":"g"}]}',
+    'Give one item for each separate food or drink. A dish, a sandwich or a filled roll is ONE item, with everything said to be in it counted.',
+    '"name": a short plain English name, with the local name in brackets when it has one, for example "Meat croquette (kroket)". Say "raw" when it is eaten raw. At most 60 characters.',
+    '"grams": the total weight eaten, worked out from the amount stated. With no amount stated, one ordinary helping in Europe.',
+    '"portion": the weight of ONE of it, with a label that uses the person\'s own unit word when there is one: {"label":"1 piece","grams":70}, {"label":"1 bowl","grams":350}.',
+    `"per100g": your best estimate per 100 g as eaten, the way a food composition table lists it, for EVERY one of these keys: ${NUTRIENT_KEYS.join(', ')}.`,
+    'The end of each key is its unit: Kcal is kilocalories, G grams, Mg milligrams, Ug micrograms. carbG includes fibre. sodiumMg is sodium, not salt. vitaminAUg is retinol activity equivalents.',
+    'Write 0 only where the food really has none. Leave a key out only when no reasonable estimate can be made.',
+    `"allergens": those it normally contains, only from: ${ALLERGEN_TAGS.join(', ')}.`,
+    `"flags": those that are true, only from: ${FLAG_WORDS.join(', ')}. "nova": its NOVA group, 1 to 4.`,
+    'Give no health advice and no other field. If no food or drink is named, return {"items":[]}.',
+    'Reply with JSON only, in exactly this form: {"items":[{"name":"...","grams":140,"portion":{"label":"1 piece","grams":70},"per100g":{"energyKcal":220,"proteinG":7},"allergens":["gluten"],"flags":["refinedGrain"],"nova":4}]}',
   ].join('\n'),
-  validate: (raw) => validateFoodish(raw),
+  validate: (raw) => {
+    const out: AiEstimate[] = [];
+    for (const item of listOf(raw).slice(0, MAX_ITEMS)) {
+      if (!isRecord(item) || !isRecord(item.per100g)) continue;
+      const name = cleanText(item.name, FOOD_NAME);
+      const grams = cleanGrams(item.grams);
+      const flags = Array.isArray(item.flags) ? item.flags : [];
+      const per100g = estimateFigures(item.per100g, flags.includes('alcohol'));
+      if (name === undefined || grams === undefined || per100g === undefined) continue;
+      const p = isRecord(item.portion) ? item.portion : {};
+      const each = cleanGrams(p.grams);
+      const label = cleanText(p.label, PORTION_LABEL);
+      const classification: ClassificationFlags = { ...NO_FLAGS };
+      for (const f of FLAG_WORDS) if (flags.includes(f)) classification[f] = true;
+      if (item.nova === 2 || item.nova === 3 || item.nova === 4) classification.novaGroup = item.nova;
+      const tags = Array.isArray(item.allergens) ? item.allergens : [];
+      out.push({
+        name, grams, per100g, classification,
+        portion: each !== undefined && label !== undefined ? { label, grams: each } : { label: '1 serving', grams },
+        allergens: ALLERGEN_TAGS.filter((a) => tags.includes(a)),
+      });
+    }
+    return out;
+  },
 };
 
 /**

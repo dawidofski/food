@@ -224,6 +224,60 @@ describe('scanning a barcode', () => {
   });
 });
 
+describe('several barcodes in one meal', () => {
+  const PRINCE = '7622210449283';
+  const both: ScanDeps['find'] = (barcode, opts) => viaFetch(barcode === COLA ? coca_cola : lu_prince)(barcode, opts);
+  const review = async (grams: string) => {
+    await screen.findByTestId('scan-review');
+    fireEvent.change(screen.getByLabelText(/how much/i), { target: { value: grams } });
+  };
+
+  test('are added one after another and logged together as one entry', async () => {
+    await openScanner(both);
+    await typeBarcode(COLA);
+    await review('200');
+    await press(/add and scan another/i);
+    // Nothing is in the diary yet, the scanner is ready for the next one, and what was added can be seen.
+    expect(await allEntriesIncludingTombstones()).toEqual([]);
+    expect(screen.getByTestId('scan-added')).toHaveTextContent(/Coca-Cola.*200 g/);
+    expect(screen.getByLabelText(/barcode digits/i)).toHaveValue('');
+    await typeBarcode(PRINCE);
+    await review('50');
+    await press(/log it with the rest/i);
+    await waitFor(async () => {
+      const gate = screen.queryByRole('button', { name: /add anyway/i });
+      if (gate) await act(async () => { fireEvent.click(gate); });
+      expect(await allEntriesIncludingTombstones()).toHaveLength(1);
+    });
+    const [e] = await allEntriesIncludingTombstones();
+    expect(e!.items.map((i) => [i.source, i.foodId, i.grams])).toEqual([['off', COLA, 200], ['off', PRINCE, 50]]);
+  });
+
+  test('one that turns out wrong can be left out without losing the others', async () => {
+    await openScanner(both);
+    await typeBarcode(COLA);
+    await review('200');
+    await press(/add and scan another/i);
+    await typeBarcode(PRINCE);
+    await screen.findByTestId('scan-review');
+    await press(/not this one/i);
+    expect(screen.getByTestId('scan-added')).toHaveTextContent(/Coca-Cola/);
+    await press(/done scanning/i);
+    expect(screen.queryByTestId('scan-panel')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/grams of|how much/i)).toBeInTheDocument();
+    expect(await allEntriesIncludingTombstones()).toEqual([]);
+  });
+
+  test('an amount that is no number is refused, and nothing is added', async () => {
+    await openScanner(both);
+    await typeBarcode(COLA);
+    await review('');
+    await press(/add and scan another/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/in grams/i);
+    expect(screen.queryByTestId('scan-added')).not.toBeInTheDocument();
+  });
+});
+
 describe('the camera', () => {
   const video = { stop: vi.fn() };
   const stream = { getTracks: () => [video], getVideoTracks: () => [] } as unknown as MediaStream;
@@ -239,6 +293,18 @@ describe('the camera', () => {
     expect(await screen.findByTestId('scan-review', undefined, { timeout: 4000 })).toHaveTextContent('Coca-Cola');
     expect(d.stopCamera).toHaveBeenCalledWith(stream);
     expect(await allEntriesIncludingTombstones()).toEqual([]);
+  });
+
+  test('starts again for the next packet, and does not read the one still in front of it', async () => {
+    const openCamera = vi.fn(async () => ({ ok: true as const, stream }));
+    const find = vi.fn(found);
+    await open(camera({ find, openCamera, getDetector: () => ({ detect: async () => [{ rawValue: COLA }] }) }));
+    await screen.findByTestId('scan-review', undefined, { timeout: 4000 });
+    await press(/add and scan another/i);
+    expect(openCamera).toHaveBeenCalledTimes(2);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1200)); });
+    expect(screen.queryByTestId('scan-review')).not.toBeInTheDocument();
+    expect(find).toHaveBeenCalledTimes(1);
   });
 
   test('a reader that keeps failing says so instead of looking blind', async () => {

@@ -1,13 +1,13 @@
 import { useHoldUpdates } from '@/state/updates';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { readIngredients } from '@/ai/aiFallback';
-import { interpretEntry, readIngredientList } from '@/ai/deepseek';
-import { getApiKey, isAiEnabled } from '@/state/aiSettings';
+import { readIngredients, type AiDeps } from '@/ai/aiFallback';
+import { isAiEnabled, realAi } from '@/state/aiSettings';
+import { keepIngredients, type NoEstimate } from '@/state/estimate';
 import { allBatches, getBatch } from '@/data/db';
 import { datasetLookup } from '@/data/datasetLookup';
 import { loadFoods } from '@/data/foodRepository';
 import {
-  buildBatch, deleteBatch, hasScanned, rebuildBatch, recook, refreshBatches, saveBatch, type BatchInput, type BuildResult,
+  buildBatch, deleteBatch, hasEstimated, hasScanned, rebuildBatch, recook, refreshBatches, saveBatch, type BatchInput, type BuildResult,
 } from '@/domain/batches';
 import { offLookup, refreshOffFoods } from '@/data/offCache';
 import { applyCorrection, type Correction } from '@/domain/corrections';
@@ -15,12 +15,15 @@ import { refreshCustomFoods, withCustomFoods } from '@/domain/customFoods';
 import { combineLookups, type FoodLookup } from '@/domain/foodLookup';
 import { isKnownValue } from '@/domain/nutrients';
 import type { Batch, BatchProduct } from '@/types/diary';
+import type { DatasetFood } from '@/types/food';
 import type { NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import CoverageNote from '@/ui/components/CoverageNote';
 import { FIGURES_LEAD, PartialFigureNote, figureText, isPartialFigure, partialNoteId, readFigure } from '@/ui/components/figureForm';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
+import { noEstimateText } from '@/ui/estimateText';
 import ScanBarcode, { defaultScanDeps, type ScanDeps } from './ScanBarcode';
 import { fieldClass } from './FirstRun';
 
@@ -28,7 +31,12 @@ const input = 'min-h-12 w-full rounded-xl border border-slate-500 px-3 text-base
 const SHOWN: NutrientKey[] = ['energyKcal', 'proteinG', 'fibreG', 'sodiumMg', 'satFatG', 'addedSugarsG'];
 const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
-export type BatchDeps = { lookup: FoodLookup; loadData: () => Promise<void> };
+export type BatchDeps = {
+  lookup: FoodLookup;
+  loadData: () => Promise<void>;
+  /** Works out ingredients the app does not know. Absent means off. */
+  ai?: AiDeps;
+};
 
 /**
  * Typed ingredients resolve against the dataset and the person's own foods, never against other batches. A scanned product
@@ -41,6 +49,7 @@ export const defaultBatchDeps: BatchDeps = {
     await refreshCustomFoods().catch(() => undefined);
     await refreshOffFoods().catch(() => undefined);
   },
+  ai: realAi,
 };
 
 const kcal = (b: Batch): string => {
@@ -132,6 +141,7 @@ export default function BatchBuilder({ deps = defaultBatchDeps, scan = defaultSc
                 <span data-testid="portions-left">{b.portionsRemaining} of {b.portionCount} portions left</span>
                 {', '}{kcal(b)} per portion
                 {b.selfReported && <SelfReportedBadge />}
+                {hasEstimated(b) && <EstimateBadge part />}
                 {hasScanned(b) && <OpenFoodFactsBadge part />}
                 {b.totalCookedGrams !== undefined && `, about ${Math.round(b.totalCookedGrams / b.portionCount)} g each`}
               </p>
@@ -187,6 +197,8 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
   const [scanning, setScanning] = useState(false);
   /** Why a product added by barcode could not be found again. */
   const [lookup, setLookup] = useState<string | null>(null);
+  /** Why DeepSeek did not work out an ingredient that is still missing. */
+  const [noEstimate, setNoEstimate] = useState<NoEstimate | null>(null);
   const [portions, setPortions] = useState(batch ? String(batch.portionCount) : '4');
   const [cooked, setCooked] = useState(batch?.totalCookedGrams !== undefined ? String(batch.totalCookedGrams) : '');
   const [result, setResult] = useState<BuildResult | null>(null);
@@ -198,6 +210,9 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
   const edits = useRef(0);
   // Any edit makes the worked-out figures stale, so they are cleared rather than left to be saved by mistake.
   const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setResult(null); edits.current += 1; };
+
+  const addProduct = (food: DatasetFood, grams: number) =>
+    touch(setProducts)([...products, { barcode: food.id, name: food.name, grams, text: String(grams) }]);
 
   function readInput(): BatchInput | null {
     const count = Number(portions.trim());
@@ -228,6 +243,7 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
     if (!body) return;
     setBusy(true);
     setLookup(null);
+    setNoEstimate(null);
     const at = edits.current;
     try {
       await deps.loadData();
@@ -240,7 +256,15 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
       }
       if (at === edits.current) {
         setLookup(why);
-        setResult(batch ? rebuildBatch(batch, body, deps.lookup) : buildBatch(body, deps.lookup));
+        const work = (): BuildResult => (batch ? rebuildBatch(batch, body, deps.lookup) : buildBatch(body, deps.lookup));
+        let built = work();
+        // A product with no figures is asked of Open Food Facts above, never guessed at.
+        const typed = built.needsHelp.filter((m) => !(body.products ?? []).some((x) => m.rawFragment === `${x.grams} g ${x.name}`));
+        if (typed.length > 0 && (await keepIngredients(typed, deps.lookup, deps.ai, setNoEstimate)) > 0) {
+          await refreshCustomFoods();
+          built = work();
+        }
+        if (at === edits.current) setResult(built);
       }
     } catch (e) {
       setResult(null);
@@ -275,10 +299,9 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
         forBatch
         onClose={() => setScanning(false)}
         onEnterManually={() => setScanning(false)}
-        onLog={(food, grams) => {
-          touch(setProducts)([...products, { barcode: food.id, name: food.name, grams, text: String(grams) }]);
-          setScanning(false);
-        }}
+        added={products.map((p) => ({ name: p.name, grams: Number(p.text.trim().replace(',', '.') || NaN) }))}
+        onLog={(food, grams) => { addProduct(food, grams); setScanning(false); }}
+        onAddMore={addProduct}
       />
     )}
     <form hidden={scanning} onSubmit={(e) => { e.preventDefault(); void onWorkOut(); }} className="space-y-4" aria-label={batch ? 'Edit batch' : 'New batch'}>
@@ -347,7 +370,7 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
       </p>
 
       {error && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-      <button type="submit" disabled={busy} className={`${btn} w-full bg-yolk-400 text-ink`}>Work out the portions</button>
+      <button type="submit" disabled={busy} className={`${btn} w-full bg-yolk-400 text-ink disabled:opacity-50`}>{busy ? 'Working it out…' : 'Work out the portions'}</button>
 
       {b && result && (
         <section aria-label="Result" className="space-y-3 card">
@@ -363,6 +386,14 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
             <CoverageNote key={k} nutrient={k} coverage="partial" />
           ))}
 
+          {hasEstimated(b) && (
+            <div data-testid="batch-estimates" className="text-sm">
+              <p>DeepSeek worked these out, because the database does not have them. Their figures are an estimate:</p>
+              <ul className="list-disc pl-5">
+                {b.ingredients.filter((i) => i.refs.some((r) => r.source === 'ai')).map((i) => <li key={i.text}>{`${i.text}, counted as ${Math.round(i.refs[0]!.grams)} g`}</li>)}
+              </ul>
+            </div>
+          )}
           {result.cookedWeightNotes.map((n) => (
             <p key={n.ingredient} data-testid="cooked-weight-note" role="note" className="rounded-xl border-2 border-amber-600 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2 text-sm text-amber-950 dark:text-amber-200">
               <strong>{n.ingredient}</strong> was read as {Math.round(n.grams)} g of <em>cooked</em> food ({n.foodName}). The
@@ -379,6 +410,7 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
               <ul className="list-disc pl-5">
                 {missing.map((m) => <li key={m.rawFragment}>{m.rawFragment}</li>)}
               </ul>
+              {noEstimate !== null && <p>{noEstimateText(noEstimate)}</p>}
               <p>
                 Change the wording above and work it out again, or save anyway knowing every figure is then a minimum. You can
                 also add the food under My foods and come back.
@@ -526,13 +558,7 @@ function RecipeReader({ onLines }: { onLines: (lines: string[]) => void }) {
     let refused = false;
     void readIngredients(
       text,
-      {
-        isEnabled: isAiEnabled,
-        getKey: getApiKey,
-        isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
-        interpret: interpretEntry,
-        readIngredientList,
-      },
+      realAi,
       (f) => { if (f !== 'bad-response') refused = true; },
     )
       .then((lines) => {

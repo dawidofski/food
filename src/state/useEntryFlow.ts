@@ -2,9 +2,9 @@ import { useHoldUpdates } from '@/state/updates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addEntry, allSavedMeals, countActiveEntries, decrementBatchPortion, deleteEntry, deleteSavedMeal, entriesBetween, getProfile, putSavedMeal, reviseEntry } from '@/data/db';
 import { returnBatchPortions, takeBackEntry } from '@/data/db';
-import { batchHasCustomIngredient, batchHasScannedIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
+import { batchHasCustomIngredient, batchHasEstimatedIngredient, batchHasScannedIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
 import { datasetLookup } from '@/data/datasetLookup';
-import { NO_FLAGS, refreshCustomFoods, withCustomFoods } from '@/domain/customFoods';
+import { NO_FLAGS, refreshCustomFoods, sourceNow, withCustomFoods } from '@/domain/customFoods';
 import { datasetState, loadFoods } from '@/data/foodRepository';
 import { offProductMeta, refreshOffFoods, withOpenFoodFacts } from '@/data/offCache';
 import { last7DayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
@@ -12,10 +12,10 @@ import type { FoodLookup } from '@/domain/foodLookup';
 import { mealHint, parseEntry, type ParsedItem } from '@/domain/parseEntry';
 import { applyCorrection, type Correction } from '@/domain/corrections';
 import { resolveItems, resolveKnownFood, splitWith } from '@/domain/resolveItems';
-import { applyAi, applyDish, type AiApplied, type AiDeps, type AiReading } from '@/ai/aiFallback';
+import type { AiDeps } from '@/ai/aiFallback';
 import { entryText, mealEntryText, portionsText, replaySavedMeal, unweighedPortions, type SavedMeal } from '@/domain/savedMeals';
-import { breakDownDish, interpretEntry, readIngredientList, type AiFailure } from '@/ai/deepseek';
-import { getApiKey, isAiEnabled } from '@/state/aiSettings';
+import { realAi } from '@/state/aiSettings';
+import { fillIn, type NoEstimate } from '@/state/estimate';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
 import type { healthDaysBetween } from '@/data/healthDays';
 import { backdatedTime, mealFromClock } from '@/domain/meals';
@@ -31,12 +31,12 @@ import type { DatasetFood } from '@/types/food';
 import type { NutrientKey } from '@/types/nutrients';
 import type { Profile } from '@/types/profile';
 
-export type FlowStage = 'idle' | 'resolving' | 'needsHelp' | 'aiReview' | 'questions' | 'gate' | 'committed';
+export type FlowStage = 'idle' | 'resolving' | 'needsHelp' | 'questions' | 'gate' | 'committed';
 
 /** What one parsed item resolved to: the user's only check against a near-miss match. */
 export type ResolvedLine = {
   name: string;
-  /** Where the numbers came from; 'custom' is shown as self-reported, 'off' as read from Open Food Facts. */
+  /** Where the numbers came from; 'custom' is shown as self-reported, 'off' as read from Open Food Facts, 'ai' as an estimate. */
   source: FoodSource;
   count?: number;
   portionLabel?: string;
@@ -49,6 +49,10 @@ export type ResolvedLine = {
   selfReported?: boolean;
   /** A batch with a scanned product in it: part of its figures came from Open Food Facts. */
   scanned?: boolean;
+  /** A batch with a food in it that DeepSeek estimated. */
+  estimated?: boolean;
+  /** For a food DeepSeek estimated: the energy it came to, which is the quickest thing to judge a guess by. */
+  kcal?: number;
   /** For a scanned product: ISO datetime of the last edit anyone made to it in Open Food Facts. */
   offLastModified?: string;
   /** For a scanned product: ISO datetime this app fetched it, so a cached figure never reads as a fresh one. */
@@ -78,7 +82,7 @@ export type FlowDeps = {
     putSavedMeal?: typeof putSavedMeal;
     deleteSavedMeal?: typeof deleteSavedMeal;
   };
-  /** The optional AI fallback for a phrase the local parser could not resolve. Absent means off. */
+  /** Works out foods the app does not know. Absent means off. */
   ai?: AiDeps;
 };
 
@@ -96,14 +100,7 @@ export const defaultDeps: FlowDeps = {
   },
   isDataReady: () => datasetState() === 'ready',
   store: { addEntry, entriesBetween, getProfile, reviseEntry, deleteEntry, countActiveEntries, allSavedMeals, putSavedMeal, deleteSavedMeal },
-  ai: {
-    isEnabled: isAiEnabled,
-    getKey: getApiKey,
-    isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
-    interpret: interpretEntry,
-    breakDownDish,
-    readIngredientList,
-  },
+  ai: realAi,
 };
 
 /** Where a new entry goes. A day other than today is one the person chose; without a meal the clock suggests one. */
@@ -136,7 +133,7 @@ type Session = {
   viewedAlternatives: boolean;
   /** Failures from reading history, carried into every evaluation's note. */
   carried: RuleFailure[];
-  /** True when the model helped read the entry, so it is stored as 'ai' and the person saw it flagged. */
+  /** True when DeepSeek worked out a food in the entry, so it is stored as 'ai'. */
   viaAi: boolean;
   /** Set when this entry corrects an existing one: it is stored as a revision, keeping the original time. */
   revises?: Revises;
@@ -177,12 +174,10 @@ export type EntryFlow = {
   failures: RuleFailure[];
   lines: ResolvedLine[];
   unresolved: ParsedItem[];
-  /** While stage is 'aiReview': how the model read each unresolved phrase. Nothing runs until the person accepts it. */
-  aiReadings: AiReading[];
-  /** True when the model was asked for this entry and the service refused (a rejected call), as opposed to answering with nothing. */
-  aiRefused: boolean;
-  /** True when the reading on screen is a dish breakdown, so the screen can say whose amounts these are. */
-  dishPending: boolean;
+  /** True while DeepSeek is being asked about a food the app does not know. */
+  asking: boolean;
+  /** Why DeepSeek did not work out what is still unknown; null when it was not asked. */
+  aiFailure: NoEstimate | null;
   /** True when the food database could not be loaded, so nothing could be matched. */
   dataMissing: boolean;
   viewingAlternatives: boolean;
@@ -231,12 +226,6 @@ export type EntryFlow = {
   cancel: () => Promise<void>;
   /** Drops the pending entry without storing anything and returns to the text field. */
   edit: () => void;
-  /** Accept the model's reading and go on to the checks, which run on the dataset's numbers as usual. */
-  acceptAi: () => Promise<void>;
-  /** Re-read the text as a composite dish. Resolves false when the fallback is off or nothing came back. */
-  tryDish: () => Promise<boolean>;
-  /** Discard the model's reading and fall back to manual entry. */
-  rejectAi: () => void;
   /** Continue with the foods that did resolve, leaving the unresolved ones out (the person chose this). */
   continueWithout: () => Promise<void>;
   dismissOutcome: () => void;
@@ -264,7 +253,7 @@ function describeLines(items: ParsedItem[], res: Resolution, lookup: FoodLookup)
     const off = ref.source === 'off' ? offProductMeta(ref.foodId) : undefined;
     // An unweighed batch portion has a nominal gram figure that means nothing, so it is never judged or displayed.
     const everyday = item !== undefined && lookup.search(item.foodQuery, 1)[0]?.serving?.label === ref.portionLabel;
-    const unusual = item && !unweighed ? unusualServing(item, ref.grams, food, everyday && ref.portionLabel !== undefined) : null;
+    const unusual = item && !unweighed ? unusualServing(item, ref.grams, food, ref.source === 'ai' || (everyday && ref.portionLabel !== undefined)) : null;
     const perPortionGrams = unitGrams(ref.portionLabel, ref.grams, count);
     return {
       name: food?.name ?? ref.foodId,
@@ -273,6 +262,8 @@ function describeLines(items: ParsedItem[], res: Resolution, lookup: FoodLookup)
       ...(unweighed ? { weightUnknown: true } : {}),
       ...(ref.source === 'batch' && batchHasCustomIngredient(ref.foodId) ? { selfReported: true } : {}),
       ...(ref.source === 'batch' && batchHasScannedIngredient(ref.foodId) ? { scanned: true } : {}),
+      ...(ref.source === 'batch' && batchHasEstimatedIngredient(ref.foodId) ? { estimated: true } : {}),
+      ...(ref.source === 'ai' && food?.per100g.energyKcal !== undefined ? { kcal: (food.per100g.energyKcal * ref.grams) / 100 } : {}),
       ...(off ? { offFetchedAt: off.fetchedAt } : {}),
       ...(off?.lastModified !== undefined ? { offLastModified: off.lastModified } : {}),
       ...(count !== undefined && item?.quantity.grams === undefined ? { count } : {}),
@@ -287,7 +278,7 @@ function identities(refs: FoodRef[], lookup: FoodLookup): FoodIdentity[] {
   const out: FoodIdentity[] = [];
   for (const r of refs) {
     const f = lookup.get(r.source, r.foodId);
-    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source, ...(r.source === 'batch' && batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}) });
+    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source, ...(r.source === 'batch' && batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}), ...(r.source === 'ai' || (r.source === 'batch' && batchHasEstimatedIngredient(r.foodId)) ? { estimated: true } : {}) });
   }
   return out;
 }
@@ -331,8 +322,8 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   const [failures, setFailures] = useState<RuleFailure[]>([]);
   const [lines, setLines] = useState<ResolvedLine[]>([]);
   const [unresolved, setUnresolved] = useState<ParsedItem[]>([]);
-  const [aiReadings, setAiReadings] = useState<AiReading[]>([]);
-  const [aiRefused, setAiRefused] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [aiFailure, setAiFailure] = useState<NoEstimate | null>(null);
   const [dataMissing, setDataMissing] = useState(false);
   const [viewingAlternatives, setViewingAlternatives] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -351,9 +342,6 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   useEffect(() => () => { seq.current++; }, []);
   /** What resolved when some items did not, kept so the person may continue without the unresolved ones. */
   const pendingResolution = useRef<{ items: ParsedItem[]; resolution: Resolution; viaAi?: boolean } | null>(null);
-  const aiPending = useRef<AiApplied | null>(null);
-  /** True while the pending reading is a DISH breakdown, whose amounts are the model's and not the database's. */
-  const [dishPending, setDishPending] = useState(false);
   const revisesRef = useRef<Revises | null>(null);
   const keptRef = useRef<Session['kept'] | null>(null);
   const depsRef = useRef(deps);
@@ -370,9 +358,8 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     setFailures([]);
     setLines([]);
     setUnresolved([]);
-    setAiReadings([]);
-    setAiRefused(false);
-    aiPending.current = null;
+    setAsking(false);
+    setAiFailure(null);
     setViewingAlternatives(false);
     setGenericTargets(false);
     setJudgedDay(null);
@@ -394,6 +381,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
         ...r,
         ...(batchHasCustomIngredient(r.foodId) ? { selfReported: true } : {}),
         ...(batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}),
+        ...(batchHasEstimatedIngredient(r.foodId) ? { estimated: true } : {}),
       })),
       nutrients: s.resolution.nutrients,
       coverage: s.resolution.coverage,
@@ -531,33 +519,23 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
           const items = splitWith(parseEntry(hint.text).items, d.lookup);
           return { items, resolution: resolveItems(items, d.lookup) };
         })();
-        const { items, resolution } = parsed;
+        let { items, resolution } = parsed;
+        let byAi = viaAi;
+        // A food the app does not know is worked out by DeepSeek and goes on like any other: the rules, the gate, the diary.
+        if (ready && (resolution.needsHelp.length > 0 || (items.length === 0 && resolution.refs.length === 0))) {
+          setAsking(true);
+          const filled = await fillIn(hint.text, items, resolution, d.lookup, d.ai, () => my === seq.current, setAiFailure);
+          if (my !== seq.current) return;
+          setAsking(false);
+          if (filled) { ({ items, resolution } = filled); byAi = true; }
+        }
+        resolution = { ...resolution, refs: resolution.refs.map((r) => ({ ...r, source: sourceNow(r.source, r.foodId) })) };
         const lns = describeLines(items, resolution, d.lookup);
         setLines(lns);
         setUnresolved(resolution.needsHelp);
-        if (!resolutionOverride && ready && (resolution.needsHelp.length > 0 || items.length === 0)) {
-          // Keep the local result first: declining the model's reading falls back to it.
-          pendingResolution.current = { items, resolution };
-          // Only the unresolved phrase leaves the device, and only when the person switched this on.
-          // The reading is shown for correction BEFORE any rule runs; a failure here is silent.
-          let refused = false;
-          const applied = await applyAi(text, items, resolution, d.lookup, d.ai, (f: AiFailure) => {
-            if (f === 'rejected') refused = true;
-          }).catch(() => null);
-          if (my !== seq.current) return;
-          if (!applied) setAiRefused(refused);
-          if (applied) {
-            aiPending.current = applied;
-            setLines(describeLines(applied.items, applied.resolution, d.lookup));
-            setUnresolved(applied.resolution.needsHelp);
-            setAiReadings(applied.readings);
-            setStage('aiReview');
-            return;
-          }
-        }
         if (resolution.needsHelp.length > 0 || resolution.refs.length === 0) {
           // Keep what did resolve so "continue without" can use it; nothing is stored yet.
-          pendingResolution.current = { items, resolution, ...(viaAi ? { viaAi } : {}) };
+          pendingResolution.current = { items, resolution, ...(byAi ? { viaAi: true } : {}) };
           setStage('needsHelp');
           return;
         }
@@ -605,7 +583,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
           });
         }
         const s: Session = {
-          text, resolution, lines: lns, foods, answers: {}, viewedAlternatives: false, viaAi, carried, ...(revises ? { revises } : {}), ...(kept ? { kept } : {}),
+          text, resolution, lines: lns, foods, answers: {}, viewedAlternatives: false, viaAi: byAi, carried, ...(revises ? { revises } : {}), ...(kept ? { kept } : {}),
           ...(backdatedTo ? { backdatedTo, meal: meal ?? mealFromClock(d.now()) } : meal ? { meal } : {}),
           base: {
             pending: resolution,
@@ -803,53 +781,6 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     await run(text, { items: p.items, resolution: { ...p.resolution, needsHelp: [] }, ...said(text) }, p.viaAi === true);
   }, [run, lastText]);
 
-  const acceptAi = useCallback(async () => {
-    const a = aiPending.current;
-    setDishPending(false);
-    if (!a) return;
-    await run(lastText, { items: a.items, resolution: a.resolution, ...said(lastText) }, true);
-  }, [run, lastText]);
-
-  /**
-   * Try the text again as a composite dish: ask what it is made of, then resolve each part in the dataset.
-   *
-   * Offered only where nothing else worked, because it is a bigger claim than reading one word — it is a guess
-   * at a recipe. Everything after the component names is ordinary: the dataset supplies every figure, the gate
-   * runs as usual, and the person confirms. A part the dataset cannot match stays unresolved on screen.
-   */
-  const tryDish = useCallback(async (): Promise<boolean> => {
-    const d = depsRef.current;
-    let refused = false;
-    const applied = await applyDish(lastText, d.lookup, d.ai, (f: AiFailure) => {
-      if (f === 'rejected') refused = true;
-    }).catch(() => null);
-    setAiRefused(refused);
-    if (!applied) return false;
-    // NOT `run`: passing a resolutionOverride skips the review stage and the gate may then commit instantly,
-    // which would put amounts the model invented straight into the diary with nobody having seen them. The
-    // amounts are the model's guess at a recipe — the one case where its figures DO reach a total — so this
-    // goes through the same confirm-or-decline path the phrase reading uses. `acceptAi` does the committing.
-    aiPending.current = applied;
-    setAiReadings(applied.readings);
-    setDishPending(true);
-    setLines(describeLines(applied.items, applied.resolution, d.lookup));
-    setUnresolved(applied.resolution.needsHelp);
-    setStage('aiReview');
-    return true;
-  }, [lastText]);
-
-  const rejectAi = useCallback(() => {
-    setDishPending(false);
-    const p = pendingResolution.current;
-    if (!p) return;
-    const d = depsRef.current;
-    aiPending.current = null;
-    setAiReadings([]);
-    setLines(describeLines(p.items, p.resolution, d.lookup));
-    setUnresolved(p.resolution.needsHelp);
-    setStage('needsHelp');
-  }, []);
-
   const answer = useCallback(
     (answerKey: string, yes: boolean) => {
       const s = session.current;
@@ -896,7 +827,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
   }, []);
 
   return {
-    stage, cards, questions, failures, lines, unresolved, aiReadings, aiRefused, dishPending, dataMissing, viewingAlternatives, outcome, error, lastText,
-    genericTargets, judgedDay, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, acceptAi, tryDish, rejectAi, dismissOutcome,
+    stage, cards, questions, failures, lines, unresolved, asking, aiFailure, dataMissing, viewingAlternatives, outcome, error, lastText,
+    genericTargets, judgedDay, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, dismissOutcome,
   };
 }

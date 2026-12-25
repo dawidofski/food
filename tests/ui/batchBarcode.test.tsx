@@ -65,6 +65,24 @@ describe('a batch with a product added by its barcode', () => {
     expect(await screen.findByTestId('off-sourced')).toHaveTextContent('Partly Open Food Facts');
   });
 
+  test('takes several products without leaving the scanner', async () => {
+    render(<BatchBuilder deps={deps} scan={scan} />);
+    await press('Cook a batch');
+    fill('Name', 'Two bottles');
+    await press('Add by barcode or its number');
+    for (const grams of ['330', '500']) {
+      fill(/barcode digits/i, COLA);
+      await press('Look it up');
+      await screen.findByTestId('scan-review');
+      expect(screen.getByLabelText(/How much goes in/)).toHaveValue('');
+      fill(/How much goes in/, grams);
+      await press('Add and scan another');
+    }
+    expect(within(screen.getByTestId('scan-added')).getAllByRole('listitem').map((l) => l.textContent)).toEqual([`${NAME}, 330 g`, `${NAME}, 500 g`]);
+    await press('Done scanning');
+    expect(screen.getAllByLabelText(`Grams of ${NAME}`).map((x) => (x as HTMLInputElement).value)).toEqual(['330', '500']);
+  });
+
   test('no weight is guessed, and none is accepted that is not one', async () => {
     render(<BatchBuilder deps={deps} scan={scan} />);
     await press('Cook a batch');

@@ -259,12 +259,15 @@ export function batchToDatasetShape(b: Batch): DatasetFood {
   };
 }
 
-let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string>; empty: Set<string> } = {
-  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(), empty: new Set(),
+let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string>; estimated: Set<string>; empty: Set<string> } = {
+  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(), estimated: new Set(), empty: new Set(),
 };
 
 /** True when part of the figures was read from Open Food Facts. */
 export const hasScanned = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'off'));
+
+/** True when part of the figures is DeepSeek's estimate. */
+export const hasEstimated = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'ai'));
 
 /** True when a product went in by its barcode, found again or not: the allergen list is then never the whole story. */
 const hasProduct = (b: Batch): boolean => hasScanned(b) || b.ingredients.some((i) => i.product !== undefined);
@@ -277,6 +280,7 @@ function install(list: Batch[]): void {
     weighed: new Set(list.filter((b) => b.totalCookedGrams !== undefined).map((b) => b.id)),
     custom: new Set(list.filter((b) => b.selfReported).map((b) => b.id)),
     scanned: new Set(list.filter(hasProduct).map((b) => b.id)),
+    estimated: new Set(list.filter(hasEstimated).map((b) => b.id)),
     empty: new Set(list.filter((b) => b.portionsRemaining <= 0).map((b) => b.id)),
   };
 }
@@ -287,6 +291,7 @@ export const batchWeightKnown = (id: string): boolean => cache.weighed.has(id);
 export const batchIsEmpty = (id: string): boolean => cache.empty.has(id);
 export const batchHasCustomIngredient = (id: string): boolean => cache.custom.has(id);
 export const batchHasScannedIngredient = (id: string): boolean => cache.scanned.has(id);
+export const batchHasEstimatedIngredient = (id: string): boolean => cache.estimated.has(id);
 
 export async function deleteBatch(id: string): Promise<void> {
   await removeBatch(id);

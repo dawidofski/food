@@ -92,7 +92,7 @@ describe('food already on the plate is never dropped', () => {
     await press(/scan a barcode/i);
     fireEvent.change(screen.getByLabelText(/barcode digits/i), { target: { value: product.barcode } });
     await press(/look it up/i);
-    await press(/check this and log it/i);
+    await press(/add and scan another/i);
     expect(screen.getAllByTestId('plate-item').map((r) => r.textContent)).toEqual([expect.stringContaining('Banana'), expect.stringContaining('Cola')]);
     expect(await allEntriesIncludingTombstones()).toEqual([]);
   });

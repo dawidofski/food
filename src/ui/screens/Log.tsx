@@ -1,5 +1,4 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { isAiEnabled } from '@/state/aiSettings';
 import { allSavedMeals as allMealsFromDb, putSavedMeal as putMealInDb } from '@/data/db';
 import { mealFromEntry } from '@/domain/savedMeals';
 import SavedMeals from '@/ui/components/SavedMeals';
@@ -9,11 +8,13 @@ import { defaultDeps, useEntryFlow, type FlowDeps, type Outcome, type Place } fr
 import { localDayKey } from '@/domain/dayBoundary';
 import { mealFromClock } from '@/domain/meals';
 import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
+import type { DatasetFood } from '@/types/food';
 import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
 import FitsToday from '@/ui/components/FitsToday';
 import Plate from '@/ui/components/Plate';
 import QuickAdd from '@/ui/components/QuickAdd';
 import VoiceInput from '@/ui/components/VoiceInput';
+import { noEstimateText } from '@/ui/estimateText';
 import { fmtGrams } from '@/ui/format';
 import { useToday } from '@/ui/useToday';
 import EntryRow from '@/ui/components/EntryRow';
@@ -24,6 +25,11 @@ import ScanBarcode, { type ScanDeps } from './ScanBarcode';
 const RECENT_LIMIT = 8;
 /** How far back the quick list and the suggestions look. Long enough for a habit to show, short enough that an old one fades. */
 const USUAL_DAYS = 45;
+
+/** A scanned product as it goes on the plate. */
+const scanned = (food: DatasetFood, grams: number): Picked => ({
+  source: 'off', foodId: food.id, name: food.name, grams, unit: { grams, label: `${Math.round(grams)} g` },
+});
 
 /** Which day the copied meal was on, seen from the day it is being copied to. */
 function sameDayName(from: string, to: string, todayKey: string): string {
@@ -80,9 +86,6 @@ export default function Log({
   const [fromScan, setFromScan] = useState(false);
   /** True while the barcode panel is open. A scan proposes a food; it never adds one. */
   const [scanning, setScanning] = useState(startScanning);
-  /** One attempt per entry: asking twice spends the person's money for the same answer. */
-  const [dishTried, setDishTried] = useState(false);
-  const [dishFailed, setDishFailed] = useState(false);
   /** The entry being named as a meal, or null. */
   const [naming, setNaming] = useState<DiaryEntry | null>(null);
   const [mealName, setMealName] = useState('');
@@ -177,10 +180,10 @@ export default function Log({
   };
 
   /** Everything on the plate and everything typed, as one entry. */
-  const send = () => {
+  const send = (foods: Picked[] = plate) => {
     const typed = draft.replace(/[\s,;+]+$/, '');
-    if (plate.length === 0) void flow.submit(typed);
-    else logRefs(plate.map(({ source, foodId, grams }) => ({ source, foodId, grams })), typed);
+    if (foods.length === 0) void flow.submit(typed);
+    else logRefs(foods.map(({ source, foodId, grams }) => ({ source, foodId, grams })), typed);
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -202,7 +205,7 @@ export default function Log({
   // here", about food that is already saved and a box that is already empty.
   const unsaved =
     flow.outcome === null &&
-    (typing || gateOpen || flow.stage === 'resolving' || flow.stage === 'needsHelp' || flow.stage === 'aiReview');
+    (typing || gateOpen || flow.stage === 'resolving' || flow.stage === 'needsHelp');
   useEffect(() => {
     onUnsavedWork?.(unsaved);
   }, [onUnsavedWork, unsaved]);
@@ -247,7 +250,7 @@ export default function Log({
       </form>
       {pickNote !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{pickNote}</p>}
 
-      {suggestions.length > 0 && !gateOpen && flow.stage !== 'needsHelp' && flow.stage !== 'aiReview' && (
+      {suggestions.length > 0 && !gateOpen && !flow.asking && flow.stage !== 'needsHelp' && (
         <ul aria-label="Foods that match" className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-300 dark:border-slate-700">
           {suggestions.map((s) => (
             <li key={`${s.source}:${s.foodId}`}>
@@ -259,7 +262,7 @@ export default function Log({
                   )}
                 </span>
                 <span className="shrink-0 text-xs text-slate-600 dark:text-slate-400">
-                  {s.why === 'eaten' ? 'logged before, ' : s.why === 'own' ? 'yours, ' : ''}{amountText(s, fmtGrams)}
+                  {s.why === 'eaten' ? 'logged before, ' : s.why === 'own' ? (s.source === 'ai' ? 'AI estimate, ' : 'yours, ') : ''}{amountText(s, fmtGrams)}
                 </span>
               </button>
             </li>
@@ -284,14 +287,17 @@ export default function Log({
           {...(scan ? { deps: scan } : {})}
           onClose={() => setScanning(false)}
           onEnterManually={() => { setScanning(false); setFromScan(true); setEditorName(''); }}
+          joins={pending}
+          added={plate}
           onLog={(food, grams, text) => {
             setScanning(false);
-            if (pending) {
-              setPlate((p) => [...p, { source: 'off', foodId: food.id, name: food.name, grams, unit: { grams, label: `${Math.round(grams)} g` } }]);
-              return;
-            }
-            void flow.submitKnownFood(food, grams, text);
+            if (!pending) { void flow.submitKnownFood(food, grams, text); return; }
+            // On the plate first, so nothing is lost if something typed beside it needs help.
+            const all = [...plate, scanned(food, grams)];
+            setPlate(all);
+            send(all);
           }}
+          onAddMore={(food, grams) => { setPlate((p) => [...p, scanned(food, grams)]); setPickNote(null); }}
         />
       )}
 
@@ -309,7 +315,13 @@ export default function Log({
 
       {nothingYet && ready && dayKey === todayKey && <FitsToday deps={deps} history={history} meal={meal} dayKey={dayKey} onLog={(refs) => logRefs(refs, '')} />}
 
-      {flow.stage === 'resolving' && <p className="text-sm text-slate-600 dark:text-slate-400">Checking&hellip;</p>}
+      {flow.stage === 'resolving' && !flow.asking && <p className="text-sm text-slate-600 dark:text-slate-400">Checking&hellip;</p>}
+      {flow.asking && (
+        <div role="status" className="flex items-center justify-between gap-3 card">
+          <p className="text-base">DeepSeek is working out what is in it&hellip;</p>
+          <button type="button" onClick={flow.edit} className="min-h-11 shrink-0 px-2 text-sm underline">Stop</button>
+        </div>
+      )}
       {flow.error && !gateOpen && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{flow.error}</p>}
 
       {editorName !== null && (
@@ -344,13 +356,22 @@ export default function Log({
           ) : (
             <p>I couldn&rsquo;t find a food in that. Nothing has been saved.</p>
           )}
-          {flow.aiRefused && (
-            <p data-testid="ai-refused" className="text-sm text-slate-700 dark:text-slate-300">
-              The AI helper was asked but the service refused the request, so it could not read this; adding it yourself still works.
+          {!flow.dataMissing && (flow.aiFailure !== null || !deps.ai?.isEnabled()) && (
+            <p data-testid="no-estimate" className="text-sm text-slate-700 dark:text-slate-300">
+              {flow.aiFailure !== null ? noEstimateText(flow.aiFailure) : 'With DeepSeek switched on in Settings, foods like this are worked out and logged straight away.'}
             </p>
           )}
           {flow.lines.length > 0 && <ResolvedLines lines={flow.lines} />}
           <div className="flex flex-col gap-2">
+            {flow.aiFailure !== null && (
+              <button
+                type="button"
+                onClick={() => { if (plate.length > 0) send(); else void flow.submit(flow.lastText); }}
+                className="min-h-12 rounded-xl bg-yolk-400 px-4 text-left text-ink"
+              >
+                Ask DeepSeek again
+              </button>
+            )}
             {flow.unresolved.map((u) => (
               <button
                 key={u.rawFragment}
@@ -361,23 +382,6 @@ export default function Log({
                 Add &ldquo;{u.foodQuery}&rdquo; as my own food
               </button>
             ))}
-            {isAiEnabled() && plate.length === 0 && (
-              <button
-                type="button"
-                onClick={() => { setDishTried(true); void flow.tryDish().then((ok) => { if (!ok) setDishFailed(true); }); }}
-                disabled={dishTried}
-                className="min-h-12 rounded-xl border border-slate-500 px-4 text-left disabled:opacity-50"
-              >
-                It&rsquo;s a dish &mdash; work out what&rsquo;s in it
-              </button>
-            )}
-            {dishFailed && (
-              <p role="alert" className="text-sm">
-                {flow.aiRefused
-                  ? 'The AI service could not be reached or refused the request, so nothing was worked out. Adding it yourself still works.'
-                  : 'That could not be broken down either. Adding it yourself still works.'}
-              </p>
-            )}
             <button type="button" onClick={() => setEditorName('')} className="min-h-12 rounded-xl border border-slate-500 px-4 text-left">
               Enter the nutrition manually
             </button>
@@ -386,38 +390,6 @@ export default function Log({
                 Log the rest without it
               </button>
             )}
-            <button type="button" onClick={flow.edit} className="min-h-11 text-left text-sm underline">Change what I typed</button>
-          </div>
-        </section>
-      )}
-
-      {flow.stage === 'aiReview' && (
-        <section data-testid="ai-review" className="space-y-3 card">
-          <p className="font-medium">
-            {flow.dishPending
-              ? 'DeepSeek (an AI) was asked what this dish is made of. Please check it before anything is checked or saved.'
-              : 'I didn’t recognise part of that, so DeepSeek (an AI) was asked to read it. Please check its reading before anything is checked or saved.'}
-          </p>
-          <ul className="space-y-1">
-            {flow.aiReadings.map((r) => (
-              <li key={r.phrase} className="text-sm">
-                You typed &ldquo;{r.phrase}&rdquo;. The AI described it as &ldquo;{r.description}&rdquo;, which matches {r.reads.join(' and ')} in the database.
-              </li>
-            ))}
-          </ul>
-          <p className="text-sm text-slate-700 dark:text-slate-300">
-            {flow.dishPending
-              ? 'Each food was found in the database and every nutrition figure comes from there — but the AMOUNTS are the AI’s guess at a typical serving, not a measurement and not from the database. Treat them as a starting point: use this, then open the entry to correct any amount, or type it yourself instead.'
-              : 'The AI only described your words; the food was then found in the database. The amounts below come from the database, not from the AI.'}
-          </p>
-          {flow.lines.length > 0 && <ResolvedLines lines={flow.lines} />}
-          <div className="flex flex-col gap-2">
-            <button type="button" onClick={() => void flow.acceptAi()} className="min-h-12 rounded-xl bg-yolk-400 px-4 text-left text-ink">
-              Use this reading
-            </button>
-            <button type="button" onClick={flow.rejectAi} className="min-h-12 rounded-xl border border-slate-500 px-4 text-left">
-              Don&rsquo;t use it
-            </button>
             <button type="button" onClick={flow.edit} className="min-h-11 text-left text-sm underline">Change what I typed</button>
           </div>
         </section>

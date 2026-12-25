@@ -20,7 +20,7 @@ import type { DatasetFood, OffProduct } from '@/types/food';
 import type { NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import { fmtAmount } from '@/ui/components/NutrientBar';
-import { fmtDay } from '@/ui/format';
+import { fmtDay, fmtGrams } from '@/ui/format';
 
 /**
  * Scanning a barcode and proposing what was found.
@@ -74,6 +74,8 @@ const DETECT_INTERVAL_MS = 250;
 const HINT_AFTER_MS = 7000;
 /** This many failures in a row is a broken reader, not a blurred picture. */
 const FAILURES_BEFORE_SAYING = 4;
+/** The packet just added or turned down is often still in the picture: it is not read again until it has been out of it this long. */
+const GONE_AFTER_MS = 2000;
 
 const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 const primary = 'min-h-12 rounded-xl bg-yolk-400 px-4 text-base text-ink';
@@ -86,6 +88,9 @@ export default function ScanBarcode({
   onClose,
   onEnterManually,
   onProduct,
+  onAddMore,
+  added = [],
+  joins = false,
   forBatch = false,
 }: {
   deps?: ScanDeps;
@@ -96,6 +101,12 @@ export default function ScanBarcode({
   onEnterManually: () => void;
   /** Takes over once a barcode has been looked up, found or not: nothing is reviewed here then. Used for supplements. */
   onProduct?: (barcode: string, name: string | undefined, why?: string) => void;
+  /** Takes the food and leaves the scanner open for the next one: a filled roll is bread, chicken and cheese. */
+  onAddMore?: (food: DatasetFood, grams: number) => void;
+  /** What is already in the meal or the batch, shown while scanning on. */
+  added?: readonly { name: string; grams: number }[];
+  /** Other food is waiting, and logging this one logs all of it. */
+  joins?: boolean;
   /** The food goes into a batch being cooked, not onto a plate: only the words and the starting weight differ. */
   forBatch?: boolean;
 }) {
@@ -113,6 +124,8 @@ export default function ScanBarcode({
   const [torch, setTorchState] = useState<'none' | 'off' | 'on'>('none');
   const [cameras, setCameras] = useState<string[]>([]);
   const cameraIndex = useRef(0);
+  /** The camera switched to by hand, kept for the next packet. Undefined is the phone's own choice. */
+  const chosenCamera = useRef<string | undefined>(undefined);
   /** Bumped by every start and stop, so a camera that opens after it was no longer wanted is switched off again. */
   const cameraRun = useRef(0);
 
@@ -121,6 +134,12 @@ export default function ScanBarcode({
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const seq = useRef(0);
+  const panelRef = useRef<HTMLElement | null>(null);
+  /** How many were added since this opened. */
+  const [scannedOn, setScannedOn] = useState(0);
+  /** Bumped to start the camera for the next packet. */
+  const [round, setRound] = useState(0);
+  const justSeen = useRef<{ code: string; until: number } | null>(null);
 
   const stopEverything = useCallback(() => {
     cameraRun.current += 1;
@@ -242,7 +261,10 @@ export default function ScanBarcode({
         .then((hits) => {
           failures = 0;
           const first = hits[0]?.rawValue;
-          if (run === cameraRun.current && first !== undefined) onDetected(first);
+          if (run !== cameraRun.current || first === undefined) return;
+          const last = justSeen.current;
+          if (last && Date.now() < last.until && normaliseBarcode(first) === last.code) { last.until = Date.now() + GONE_AFTER_MS; return; }
+          onDetected(first);
         })
         .catch((e: unknown) => {
           failures += 1;
@@ -255,16 +277,17 @@ export default function ScanBarcode({
   }, [deps, onDetected, stopEverything]);
 
   // Opening this panel is the request to scan, so the camera does not wait for a second press.
-  const autoStarted = useRef(false);
+  const startedRound = useRef(-1);
   useEffect(() => {
-    if (autoStarted.current || availability.current.kind !== 'available') return;
-    autoStarted.current = true;
-    void startCamera();
-  }, [startCamera]);
+    if (startedRound.current === round || availability.current.kind !== 'available') return;
+    startedRound.current = round;
+    void startCamera(chosenCamera.current);
+  }, [startCamera, round]);
 
   const nextCamera = () => {
     cameraIndex.current = (cameraIndex.current + 1) % Math.max(1, cameras.length);
-    void startCamera(cameras[cameraIndex.current]);
+    chosenCamera.current = cameras[cameraIndex.current];
+    void startCamera(chosenCamera.current);
   };
 
   const toggleTorch = async () => {
@@ -305,7 +328,18 @@ export default function ScanBarcode({
     void lookUp(code);
   };
 
-  const confirm = () => {
+  /** Back to scanning, for the next packet. */
+  const scanOn = () => {
+    if (product) justSeen.current = { code: product.barcode, until: Date.now() + 2 * GONE_AFTER_MS };
+    setProduct(null);
+    setTyped('');
+    setError(null);
+    setStage('entering');
+    setRound((n) => n + 1);
+    panelRef.current?.scrollIntoView?.({ block: 'start' });
+  };
+
+  const confirm = (more = false) => {
     if (!product) return;
     const g = Number(grams.replace(',', '.'));
     if (!Number.isFinite(g) || g <= 0 || g > 5000) {
@@ -313,7 +347,14 @@ export default function ScanBarcode({
       return;
     }
     stopEverything();
-    onLog(offProductToDatasetShape(product), g, `${g} g ${product.name}`);
+    const food = offProductToDatasetShape(product);
+    if (more && onAddMore) {
+      onAddMore(food, g);
+      setScannedOn((n) => n + 1);
+      scanOn();
+      return;
+    }
+    onLog(food, g, `${g} g ${product.name}`);
   };
 
   const cancel = () => {
@@ -326,11 +367,20 @@ export default function ScanBarcode({
 
   return (
     <section
+      ref={panelRef}
       data-testid="scan-panel"
       aria-labelledby="scan-heading"
       className="space-y-3 card"
     >
-      <h2 id="scan-heading" className="text-lg font-semibold">Scan a barcode</h2>
+      <h2 id="scan-heading" className="text-lg font-semibold">{scannedOn > 0 && stage !== 'review' ? 'Scan the next one' : 'Scan a barcode'}</h2>
+      {added.length > 0 && onAddMore && (
+        <div role="status" data-testid="scan-added" className="text-sm">
+          <p className="font-medium">{forBatch ? 'In the batch so far' : 'In this meal so far'}</p>
+          <ul className="text-slate-700 dark:text-slate-300">
+            {added.map((a, i) => <li key={i}>{Number.isFinite(a.grams) ? `${a.name}, ${fmtGrams(a.grams)}` : a.name}</li>)}
+          </ul>
+        </div>
+      )}
 
       {stage !== 'review' && (
         <>
@@ -402,7 +452,7 @@ export default function ScanBarcode({
               <button type="submit" disabled={stage === 'looking'} className={`${primary} disabled:opacity-50`}>
                 {stage === 'looking' ? 'Looking it up…' : 'Look it up'}
               </button>
-              <button type="button" onClick={cancel} className={btn}>Cancel</button>
+              <button type="button" onClick={cancel} className={btn}>{scannedOn > 0 ? 'Done scanning' : 'Cancel'}</button>
             </div>
           </form>
 
@@ -429,8 +479,11 @@ export default function ScanBarcode({
           grams={grams}
           onGrams={setGrams}
           error={error}
-          onConfirm={confirm}
-          onCancel={cancel}
+          primaryText={forBatch ? 'Add to the batch' : joins ? 'Log it with the rest' : 'Check this and log it'}
+          onConfirm={() => confirm()}
+          {...(onAddMore ? { onMore: () => confirm(true) } : {})}
+          cancelText={scannedOn > 0 ? 'Not this one' : 'Cancel'}
+          onCancel={scannedOn > 0 ? scanOn : cancel}
           onRefetch={() => void lookUp(product.barcode, true)}
         />
       )}
@@ -439,7 +492,7 @@ export default function ScanBarcode({
 }
 
 function Review({
-  product, forBatch, fromCache, grams, onGrams, error, onConfirm, onCancel, onRefetch,
+  product, forBatch, fromCache, grams, onGrams, error, primaryText, onConfirm, onMore, cancelText, onCancel, onRefetch,
 }: {
   product: OffProduct;
   forBatch: boolean;
@@ -447,7 +500,10 @@ function Review({
   grams: string;
   onGrams: (v: string) => void;
   error: string | null;
+  primaryText: string;
   onConfirm: () => void;
+  onMore?: () => void;
+  cancelText: string;
   onCancel: () => void;
   onRefetch: () => void;
 }) {
@@ -488,6 +544,14 @@ function Review({
             One serving ({product.servingGrams} g)
           </button>
         )}
+      </div>
+
+      {error !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onConfirm} className={primary}>{primaryText}</button>
+        {onMore && <button type="button" onClick={onMore} className={btn}>Add and scan another</button>}
+        <button type="button" onClick={onCancel} className={btn}>{cancelText}</button>
       </div>
 
       <div>
@@ -540,12 +604,6 @@ function Review({
         <button type="button" onClick={onRefetch} className="mt-2 min-h-11 text-sm underline">Ask Open Food Facts again</button>
       </div>
 
-      {error !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
-
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onConfirm} className={primary}>{forBatch ? 'Add to the batch' : 'Check this and log it'}</button>
-        <button type="button" onClick={onCancel} className={btn}>Cancel</button>
-      </div>
     </div>
   );
 }

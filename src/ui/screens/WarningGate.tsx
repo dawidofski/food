@@ -1,6 +1,7 @@
 import type { EntryFlow, ResolvedLine } from '@/state/useEntryFlow';
 import type { RuleFailure } from '@/rules/types';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import WarningCard from '@/ui/components/WarningCard';
 import { fmtDay, fmtGrams } from '@/ui/format';
@@ -31,6 +32,7 @@ export function ResolvedLines({ lines }: { lines: ResolvedLine[] }) {
             )}
             {l.source === 'batch' && <span className="ml-1 text-sm font-normal text-slate-700 dark:text-slate-300">(from a batch)</span>}
             {(l.source === 'custom' || l.selfReported) && <SelfReportedBadge />}
+            {(l.source === 'ai' || l.estimated) && <EstimateBadge part={l.source !== 'ai'} />}
             {l.scanned && <OpenFoodFactsBadge part />}
             {l.source === 'off' && <OpenFoodFactsBadge {...(l.offLastModified !== undefined ? { lastModified: l.offLastModified } : {})} />}
           </p>

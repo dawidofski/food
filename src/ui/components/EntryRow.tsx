@@ -3,6 +3,7 @@ import type { DiaryEntry } from '@/types/diary';
 import CoverageNote from '@/ui/components/CoverageNote';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 
 /** The day only, when the time is a stand-in nobody gave. */
@@ -31,6 +32,7 @@ export default function EntryRow({
           {isKnownValue(kcal) && `, ${Math.round(kcal).toLocaleString('en-US')} kcal`}
           {entry.items.some((i) => i.source === 'batch') && ', from a batch'}
           {entry.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
+          {entry.items.some((i) => i.source === 'ai' || i.estimated) && <EstimateBadge part={!entry.items.every((i) => i.source === 'ai')} />}
           {entry.items.some((i) => i.source === 'off' || i.scanned) && <OpenFoodFactsBadge part={!entry.items.some((i) => i.source === 'off')} />}
           <CorrectedBadge keys={entry.correctedKeys} />
         </p>

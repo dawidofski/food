@@ -52,6 +52,8 @@ export type FoodIdentity = {
   source: FoodSource;
   /** A batch with a scanned product in it: part of its allergen list came from Open Food Facts. */
   scanned?: boolean;
+  /** DeepSeek worked it out, or part of it: its allergen list is a guess. */
+  estimated?: boolean;
 };
 
 export type Context = {

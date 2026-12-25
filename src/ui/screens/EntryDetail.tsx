@@ -12,6 +12,8 @@ import CoverageNote, { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import { FIGURES_LEAD, PartialFigureNote, figureText, isPartialFigure, partialNoteId, readFigure } from '@/ui/components/figureForm';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
+import EstimateBadge from '@/ui/components/EstimateBadge';
+import { noEstimateText } from '@/ui/estimateText';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import MealPicker from '@/ui/components/MealPicker';
@@ -190,6 +192,7 @@ export default function EntryDetail({
             {i.source !== 'batch' && Number.isFinite(i.grams) && ` — ${fmtAmount(i.grams)} g`}
             {i.source === 'batch' && <span className="ml-1 text-sm text-slate-700 dark:text-slate-300">(portion from a batch)</span>}
             {(i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
+            {(i.source === 'ai' || i.estimated) && <EstimateBadge part={i.source !== 'ai'} />}
             {i.scanned && <OpenFoodFactsBadge part />}
             {i.source === 'off' && <OpenFoodFactsBadge {...(offProductMeta(i.foodId)?.lastModified !== undefined ? { lastModified: offProductMeta(i.foodId)!.lastModified! } : {})} />}
           </li>
@@ -325,13 +328,14 @@ export default function EntryDetail({
           <p className="text-sm text-slate-700 dark:text-slate-300">
             The corrected entry is checked again before it replaces this one. The original is kept in your history.
           </p>
-          {flow.stage === 'resolving' && <p className="text-sm text-slate-600 dark:text-slate-400">Checking&hellip;</p>}
+          {flow.stage === 'resolving' && <p className="text-sm text-slate-600 dark:text-slate-400">{flow.asking ? 'DeepSeek is working out what is in it…' : 'Checking…'}</p>}
           {flow.error && !gateOpen && <p role="alert" className="text-sm text-slate-900 dark:text-slate-100">{flow.error}</p>}
           {flow.stage === 'needsHelp' && (
             <p className="text-sm">
               {flow.unresolved.length > 0
                 ? `I don’t know ${flow.unresolved.map((u) => `“${u.foodQuery}”`).join(', ')} yet. Nothing has been changed.`
                 : 'I couldn’t find a food in that. Nothing has been changed.'}
+              {flow.aiFailure !== null && ` ${noEstimateText(flow.aiFailure)}`}
             </p>
           )}
           <div className="flex gap-2">

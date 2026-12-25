@@ -29,6 +29,7 @@ import BackupNudge from '@/ui/components/BackupNudge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import { MEAL_COLOR } from '@/ui/mealColor';
 import { useDayIntake } from '@/ui/useDayIntake';
@@ -225,6 +226,7 @@ export default function Diary({
             ...(isKnownValue(e.nutrients.energyKcal) ? [`${fmtAmount(e.nutrients.energyKcal)} kcal`] : []),
           ].join(', ')}
           {e.items.some((i) => i.source === 'custom' || i.selfReported) && <SelfReportedBadge />}
+          {e.items.some((i) => i.source === 'ai' || i.estimated) && <EstimateBadge part={!e.items.every((i) => i.source === 'ai')} />}
           {e.items.some((i) => i.source === 'off' || i.scanned) && <OpenFoodFactsBadge part={!e.items.some((i) => i.source === 'off')} />}
           <CorrectedBadge keys={e.correctedKeys} />
         </span>

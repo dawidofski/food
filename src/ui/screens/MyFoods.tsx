@@ -9,6 +9,7 @@ import {
 import type { CustomFood } from '@/types/diary';
 import { NUTRIENT_KEYS, type ClassificationFlags, type NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 
 /** Fields people can usually read off a package, in label order. The rest sit under "More nutrients". */
@@ -136,6 +137,11 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
   return (
     <form onSubmit={(e) => void onSubmit(e)} className="space-y-4" aria-label={food ? 'Edit food' : 'New food'}>
       <h2 className="text-lg font-semibold">{food ? 'Edit food' : 'Add your own food'}</h2>
+      {food?.estimated && (
+        <p className="text-sm text-slate-700 dark:text-slate-300">
+          DeepSeek, an AI, estimated these figures. Change any of them and the food is marked as your own from then on. Meals you already logged keep the numbers they had.
+        </p>
+      )}
 
       {/*
         Fills the fields below; it saves nothing. Every figure lands in a box the person can see and change,
@@ -281,7 +287,7 @@ export function FoodEditor({ food, initialName = '', onSaved, onCancel, onDelete
   );
 }
 
-/** The saved foods: add, edit, reuse. Each is marked self-reported, since its numbers came from the person. */
+/** The saved foods: add, edit, reuse. Those the person entered come first, then those DeepSeek worked out, each marked as what it is. */
 export default function MyFoods() {
   const [foods, setFoods] = useState<CustomFood[] | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -316,14 +322,20 @@ export default function MyFoods() {
       <button type="button" onClick={() => setEditing('new')} className={`${btn} w-full bg-yolk-400 text-ink`}>Add a food</button>
       {loadError && <p role="alert" className="text-sm text-red-800 dark:text-red-300">Your foods could not be read.</p>}
       {foods?.length === 0 && <p className="text-sm text-slate-700 dark:text-slate-300">Nothing here yet. Foods you add can be logged by name.</p>}
+      {[false, true].map((byAi) => {
+        const list = foods?.filter((f) => (f.estimated === true) === byAi) ?? [];
+        if (list.length === 0) return null;
+        return (
+      <section key={String(byAi)}>
+      {byAi && <h2 className="text-base font-semibold">Worked out by DeepSeek</h2>}
       <ul>
-        {foods?.map((f) => (
+        {list.map((f) => (
           <li key={f.id} className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 py-2">
             <div className="min-w-0 flex-1">
               <p className="truncate text-base">{f.name}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 {f.referencePortion.label}, {f.referencePortion.grams} g
-                <SelfReportedBadge />
+                {byAi ? <EstimateBadge /> : <SelfReportedBadge />}
               </p>
             </div>
             <button type="button" onClick={() => setEditing(f)} aria-label={`Edit ${f.name}`} className="min-h-11 shrink-0 rounded-xl border border-slate-500 px-3 text-sm">
@@ -332,6 +344,9 @@ export default function MyFoods() {
           </li>
         ))}
       </ul>
+      </section>
+        );
+      })}
     </main>
   );
 }

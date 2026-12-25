@@ -149,11 +149,9 @@ describe('settings: the DeepSeek key', () => {
 
   test('states the privacy consequence before the fallback can be enabled', () => {
     render(<Settings open="connections" />);
-    // Narrowed when the label-photo disclosure added a second "sent to DeepSeek": this test is about the
-    // PHRASE fallback's sentence, so it names it.
-    expect(screen.getByText(/the text of the one phrase it could not match is sent to DeepSeek/i)).toBeInTheDocument();
+    expect(screen.getByText(/your words for that food and how much of it are sent to DeepSeek/i)).toBeInTheDocument();
     expect(screen.getByText(/never sent/i)).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /use deepseek/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /let deepseek/i })).not.toBeInTheDocument();
   });
 });
 
@@ -403,7 +401,7 @@ describe('settings: the four tabs', () => {
     render(<Settings />);
     expect(await screen.findByRole('heading', { name: 'Body data' })).toBeInTheDocument();
     await click('Connections');
-    for (const h of ['Samsung Health', 'Hevy workouts', /AI help/]) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
+    for (const h of ['Samsung Health', 'Hevy workouts', /Foods the app/]) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Body data' })).toBeNull();
     await click('Backup');
     for (const h of ['Backup', 'Erase everything']) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();

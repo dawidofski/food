@@ -6,7 +6,6 @@ const deps = (lines: AiIngredient[]): AiDeps => ({
   isEnabled: () => true,
   getKey: () => 'k',
   isOnline: () => true,
-  interpret: vi.fn(async () => []),
   readIngredientList: vi.fn(async () => lines),
 });
 

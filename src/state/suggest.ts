@@ -1,3 +1,4 @@
+import { sourceNow } from '@/domain/customFoods';
 import { everydayName, everydaySuggestions } from '@/data/everydayFoods';
 import { getFoodByName } from '@/data/foodRepository';
 import { batchIsEmpty, batchWeightKnown } from '@/domain/batches';
@@ -109,7 +110,8 @@ export function suggestFoods(typed: string, lookup: FoodLookup, eaten: Eaten, li
 
   const out: Suggestion[] = [];
   const seen = new Set<string>();
-  const add = (hit: LookupHit, why: Suggestion['why'], name?: string, lastGrams?: number): void => {
+  const add = (found: LookupHit, why: Suggestion['why'], name?: string, lastGrams?: number): void => {
+    const hit = { ...found, source: sourceNow(found.source, found.food.id) };
     const key = keyOf({ source: hit.source, foodId: hit.food.id });
     if (seen.has(key) || out.length >= limit) return;
     seen.add(key);

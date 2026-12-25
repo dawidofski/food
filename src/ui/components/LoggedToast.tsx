@@ -51,7 +51,7 @@ export default function LoggedToast({ outcome, todayKey, onUndone, onDone }: {
                 <p className="text-sm font-semibold">{`Added${where}`}</p>
                 <ul className="text-sm">
                   {outcome.lines.map((l, i) => (
-                    <li key={`${l.name}-${i}`}>{l.weightUnknown ? `${l.name}, ${l.count ?? 1} portion${(l.count ?? 1) === 1 ? '' : 's'}` : `${l.name}, ${fmtGrams(l.grams)}`}</li>
+                    <li key={`${l.name}-${i}`}>{l.weightUnknown ? `${l.name}, ${l.count ?? 1} portion${(l.count ?? 1) === 1 ? '' : 's'}` : `${l.name}, ${fmtGrams(l.grams)}`}{l.source === 'ai' && `${l.kcal === undefined ? '' : `, ${Math.round(l.kcal)} kcal`}, AI estimate`}</li>
                   ))}
                 </ul>
               </div>

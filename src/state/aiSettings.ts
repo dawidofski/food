@@ -1,3 +1,5 @@
+import type { AiDeps } from '@/ai/aiFallback';
+import { estimateFood, readIngredientList } from '@/ai/deepseek';
 import { lsKey } from '@/data/db';
 
 /**
@@ -67,6 +69,15 @@ export function setAiSwitch(on: boolean): void {
 export function isAiEnabled(): boolean {
   return getApiKey() !== null && isAiSwitchedOn();
 }
+
+/** DeepSeek as the app uses it, with the key and the switch above. */
+export const realAi: AiDeps = {
+  isEnabled: isAiEnabled,
+  getKey: getApiKey,
+  isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  estimate: estimateFood,
+  readIngredientList,
+};
 
 /**
  * A separate switch for sending a PHOTOGRAPH to a third party.

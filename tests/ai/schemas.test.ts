@@ -1,15 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
-  dishOperation,
   ingredientsOperation,
   labelOperation,
-  phraseOperation,
   type AiOperation,
 } from '@/ai/schemas';
 
 const foodish: [string, AiOperation<{ description: string; quantity: number; unit: string }>][] = [
-  ['phrase', phraseOperation],
-  ['dish', dishOperation],
   ['ingredients', ingredientsOperation],
 ];
 

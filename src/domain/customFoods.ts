@@ -9,8 +9,8 @@
  */
 import { allCustomFoods, deleteCustomFood as removeCustomFood, getCustomFood, onEraseEverything, putCustomFood } from '@/data/db';
 import { buildSearchIndex, normalizeTokens, search, type SearchIndex } from '@/data/foodSearch';
-import { combineLookups, type FoodLookup } from '@/domain/foodLookup';
-import type { CustomFood } from '@/types/diary';
+import { combineLookups, type FoodLookup, type LookupHit } from '@/domain/foodLookup';
+import type { CustomFood, FoodSource } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
 import { NUTRIENT_KEYS, type ClassificationFlags, type NutrientKey, type NutrientSet } from '@/types/nutrients';
 
@@ -119,10 +119,33 @@ export async function createCustomFood(input: CustomFoodInput): Promise<CustomFo
   return food;
 }
 
+/**
+ * Keeps a food DeepSeek worked out, so the same words are known at once next time, offline too. A food of that name that is
+ * already here is used instead: figures the person typed or corrected win over a new guess.
+ */
+export async function keepEstimate(input: CustomFoodInput, typed?: string): Promise<{ source: FoodSource; food: DatasetFood }> {
+  const had = (await allCustomFoods()).find((f) => sameWords(f.name, input.name) || (typed !== undefined && f.synonyms.some((s) => sameWords(s, typed))));
+  const base: CustomFood = had ?? { ...buildCustomFood(`ai-${globalThis.crypto.randomUUID()}`, input), estimated: true };
+  const known = typed === undefined || typed.trim() === '' || [base.name, ...base.synonyms].some((n) => sameWords(n, typed));
+  const food = known ? base : { ...base, synonyms: [...base.synonyms, typed] };
+  if (food !== had) {
+    await putCustomFood(food);
+    await refreshCustomFoods();
+  }
+  return { source: food.estimated ? 'ai' : 'custom', food: customFoodToDatasetShape(food) };
+}
+
 /** Replaces the whole food. A field missing from `input` becomes unknown again, which is how a value is cleared. */
 export async function updateCustomFood(id: string, input: CustomFoodInput): Promise<CustomFood> {
-  if (!(await getCustomFood(id))) throw new RangeError('That food no longer exists');
+  const was = await getCustomFood(id);
+  if (!was) throw new RangeError('That food no longer exists');
   const food = buildCustomFood(id, input);
+  // A new name or portion leaves the figures DeepSeek's. The form shows three decimals, so that much is no change.
+  const same = (k: NutrientKey): boolean => {
+    const [a, b] = [was.nutrientsPer100g[k], food.nutrientsPer100g[k]];
+    return a === undefined || b === undefined ? a === b : Math.abs(a - b) < 0.001;
+  };
+  if (was.estimated && NUTRIENT_KEYS.every(same)) food.estimated = true;
   await putCustomFood(food);
   await refreshCustomFoods();
   return food;
@@ -158,11 +181,11 @@ export function customFoodToDatasetShape(c: CustomFood): DatasetFood {
 
 // ---- the provider ----
 
-let cache: { foods: Map<string, DatasetFood>; index: SearchIndex } = { foods: new Map(), index: buildSearchIndex([]) };
+let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; estimated: Set<string> } = { foods: new Map(), index: buildSearchIndex([]), estimated: new Set() };
 
 function install(list: CustomFood[]): void {
   const adapted = list.map(customFoodToDatasetShape);
-  cache = { foods: new Map(adapted.map((f) => [f.id, f])), index: buildSearchIndex(adapted) };
+  cache = { foods: new Map(adapted.map((f) => [f.id, f])), index: buildSearchIndex(adapted), estimated: new Set(list.filter((f) => f.estimated).map((f) => f.id)) };
 }
 
 /** Reloads the in-memory index from storage. The flow calls this before each lookup via loadData. */
@@ -178,22 +201,35 @@ export async function deleteCustomFood(id: string): Promise<void> {
   await refreshCustomFoods();
 }
 
+/** After any match in the database (about 0.03), within what `resolveItems` accepts. */
+const ESTIMATE_SCORE = 0.2;
+
 const sameWords = (a: string, b: string): boolean => normalizeTokens(a).join(' ') === normalizeTokens(b).join(' ');
 
 /**
  * Custom foods as a FoodLookup. A name or synonym that is exactly what was typed scores 0, which beats the dataset's
  * ~0.03 on purpose: the user's own food wins for their own word. A looser match keeps its search score and loses ties
  * to nothing (custom is listed first in withCustomFoods).
+ *
+ * An estimate answers only to its own name or the words it was made for, and after the database: it was made because the
+ * database had nothing, and must never stand in for something that is measured.
  */
 export const customLookup: FoodLookup = {
   search(query, limit = 10) {
-    return search(cache.index, query, limit).map((h) => {
+    // Looked for more widely than asked, since estimates that only resemble the words are dropped below.
+    return search(cache.index, query, limit + cache.estimated.size).flatMap((h): LookupHit[] => {
       const exact = sameWords(h.food.name, query) || h.food.synonyms.some((s) => sameWords(s, query));
-      return { source: 'custom' as const, food: h.food, score: exact ? 0 : h.score };
-    });
+      if (cache.estimated.has(h.food.id)) return exact ? [{ source: 'ai' as const, food: h.food, score: ESTIMATE_SCORE }] : [];
+      return [{ source: 'custom' as const, food: h.food, score: exact ? 0 : h.score }];
+    }).slice(0, limit);
   },
-  get: (source, id) => (source === 'custom' ? cache.foods.get(id) : undefined),
+  // An estimate the person has since corrected is one of their own, and is still found by an entry that calls it an estimate.
+  get: (source, id) => (source === 'custom' || source === 'ai' ? cache.foods.get(id) : undefined),
 };
+
+/** What a food is now: one that was an estimate when it was last eaten is the person's own once they have corrected it. */
+export const sourceNow = (source: FoodSource, id: string): FoodSource =>
+  (source === 'ai' || source === 'custom') && cache.foods.has(id) ? (cache.estimated.has(id) ? 'ai' : 'custom') : source;
 
 /** Custom foods first, then the given provider. */
 export function withCustomFoods(base: FoodLookup): FoodLookup {

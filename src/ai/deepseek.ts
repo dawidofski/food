@@ -1,21 +1,9 @@
 /**
- * DeepSeek fallback: the model resolves LANGUAGE, the dataset resolves NUTRITION.
+ * The calls to DeepSeek. What each may answer is in `schemas.ts`.
  *
- * The model is given one unresolved phrase and asked only to DESCRIBE it: a plain-English
- * description of the food in common words ("deep-fried minced pork sausage" for a frikandel), plus
- * the quantity and unit it read. It is never shown the dataset, never names a dataset food, and
- * is never asked for a nutrient value. The caller searches the bundled dataset itself with the
- * description, so every number the person sees still comes from USDA and the model cannot conjure
- * an entry that does not exist.
- *
- * The response is treated as hostile: it is validated to exactly three fields
- * ({ description, quantity, unit }); every other field is dropped, and the description is a short
- * plain-text string that is only ever used as search words. Every failure (no key, HTTP error,
- * timeout, network error, non-JSON, wrong shape) returns [] and never throws, so the add flow
- * carries on to manual entry.
+ * The response is treated as hostile: it is validated field by field and everything else is dropped. Every failure (no key,
+ * HTTP error, timeout, network error, non-JSON, wrong shape) returns [] and never throws, so logging by hand still works.
  */
-
-export type { AiSuggestion } from './schemas';
 
 /**
  * Why a call returned nothing. 'rejected' is a non-retryable HTTP refusal (a bad key, no balance, an
@@ -34,21 +22,19 @@ export type InterpretOptions = {
 export const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 export const DEEPSEEK_MODEL = 'deepseek-flash';
 import {
-  dishOperation,
+  estimateOperation,
   ingredientsOperation,
   labelOperation,
-  phraseOperation,
   supplementOperation,
-  type AiComponent,
+  type AiEstimate,
   type AiIngredient,
   type AiLabel,
   type AiOperation,
   type AiSupplement,
-  type AiSuggestion,
 } from './schemas';
 
-const DEFAULT_TIMEOUT_MS = 8000;
-const MAX_PHRASE = 200;
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_PHRASE = 300;
 /** A pasted recipe is longer than a phrase but still bounded: this is an ingredient list, not a document. */
 const MAX_RECIPE = 2000;
 const MAX_RESPONSE_CHARS = 100_000;
@@ -63,6 +49,8 @@ function buildBody(systemPrompt: string, content: unknown, maxTokens = 400): str
   return JSON.stringify({
     model: DEEPSEEK_MODEL,
     temperature: 0,
+    // Thinking is on unless it is switched off. It is slow, uses up the answer's length, and nothing here needs it.
+    thinking: { type: 'disabled' },
     max_tokens: maxTokens,
     stream: false,
     response_format: { type: 'json_object' },
@@ -125,7 +113,7 @@ function contentOf(envelope: unknown): string | undefined {
 
 
 /**
- * Run one operation: build the request, make it (with a single retry on a timeout or a 5xx), unwrap the
+ * Run one operation: build the request, make it (with a single retry), unwrap the
  * envelope and hand the content to that operation's validator.
  *
  * Every failure returns [] and reports the reason out of band, so a refused model name is distinguishable from
@@ -153,16 +141,20 @@ export async function runOperation<T>(
     const body = buildBody(op.systemPrompt, content, opts.maxTokens);
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-    let result = await attempt(body, opts.apiKey, fetchImpl, timeoutMs);
-    if (result.kind === 'retry') result = await attempt(body, opts.apiKey, fetchImpl, timeoutMs); // one retry
-    if (result.kind !== 'ok') {
-      report(result.kind === 'fail' ? 'rejected' : result.why);
-      return [];
+    // Asked twice at most: again after a timeout, a busy service, or an answer of nothing but spaces, which JSON mode can give.
+    let text: string | undefined;
+    let failed: AiFailure = 'bad-response';
+    for (let tries = 0; tries < 2 && text === undefined; tries++) {
+      const result = await attempt(body, opts.apiKey, fetchImpl, timeoutMs);
+      if (result.kind === 'fail') { failed = 'rejected'; break; }
+      if (result.kind === 'retry') { failed = result.why; continue; }
+      failed = 'bad-response';
+      const said = contentOf(parseJson(result.text));
+      if (said === undefined) break;
+      if (said.trim() !== '') text = said;
     }
-
-    const text = contentOf(parseJson(result.text));
     if (text === undefined) {
-      report('bad-response');
+      report(failed);
       return [];
     }
     const parsed = parseJson(text);
@@ -175,13 +167,6 @@ export async function runOperation<T>(
     report('bad-response');
     return [];
   }
-}
-
-/** A phrase the dataset could not match. The operation this app already had, now one of several. */
-export async function interpretEntry(text: string, opts: InterpretOptions): Promise<AiSuggestion[]> {
-  const phrase = text.trim().slice(0, MAX_PHRASE);
-  if (phrase === '' && opts.apiKey.trim() !== '') return [];
-  return runOperation(phraseOperation, JSON.stringify({ phrase }), opts);
 }
 
 /**
@@ -232,11 +217,11 @@ export async function readSupplementPhoto(dataUrl: string, opts: InterpretOption
   );
 }
 
-/** A composite dish, as the foods it is made of. The dataset still supplies every number. */
-export async function breakDownDish(dish: string, opts: InterpretOptions): Promise<AiComponent[]> {
-  const text = dish.trim().slice(0, MAX_PHRASE);
+/** What was eaten, as the foods in it with every figure the model can estimate. */
+export async function estimateFood(eaten: string, opts: InterpretOptions): Promise<AiEstimate[]> {
+  const text = eaten.trim().slice(0, MAX_PHRASE);
   if (text === '') return [];
-  return runOperation(dishOperation, JSON.stringify({ dish: text, servings: 1 }), { ...opts, maxTokens: 600 });
+  return runOperation(estimateOperation, JSON.stringify({ eaten: text }), { ...opts, maxTokens: 4000, timeoutMs: opts.timeoutMs ?? 25_000 });
 }
 
 /** A written recipe, as the ingredient lines a batch is made of. Amounts the person stated pass through. */

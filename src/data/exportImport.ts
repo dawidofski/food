@@ -149,7 +149,7 @@ function refs(v: unknown, where: string): void {
     const w = `${where}[${i}]`;
     const o = obj(r, w);
     // 'off' is a product scanned from a barcode. A backup written by a later version must still import here.
-    oneOf(o.source, ['dataset', 'custom', 'batch', 'off'], `${w}.source`);
+    oneOf(o.source, ['dataset', 'custom', 'batch', 'off', 'ai'], `${w}.source`);
     str(o.foodId, `${w}.foodId`);
     num(o.grams, `${w}.grams`);
     classification(o.classification, `${w}.classification`);
@@ -227,6 +227,7 @@ function customFood(v: unknown, i: number): CustomFood {
   str(p.label, `${w} portion label`);
   num(p.grams, `${w} portion grams`);
   strings(o.synonyms, `${w} synonyms`);
+  if (o.estimated !== undefined && o.estimated !== true) fail(`${w} estimated`, 'must be true or left out');
   return v as CustomFood;
 }
 

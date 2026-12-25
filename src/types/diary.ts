@@ -8,8 +8,10 @@ import type { ParsedItem } from '@/domain/parseEntry';
  *  - 'batch': a portion of something they cooked.
  *  - 'off': a product scanned from its barcode and read from Open Food Facts. CROWDSOURCED: anyone may edit it,
  *    no laboratory measured it, and it carries its own badge saying so wherever it appears.
+ *  - 'ai': a food DeepSeek worked out because the app did not know it. An estimate, badged as one. Kept with the person's
+ *    own foods, so it is found the next time.
  */
-export type FoodSource = 'dataset' | 'custom' | 'batch' | 'off';
+export type FoodSource = 'dataset' | 'custom' | 'batch' | 'off' | 'ai';
 
 export type FoodRef = {
   source: FoodSource;
@@ -24,6 +26,8 @@ export type FoodRef = {
   selfReported?: boolean;
   /** Snapshotted at commit for batch portions with a product in them that was read from Open Food Facts. */
   scanned?: boolean;
+  /** Snapshotted at commit for batch portions with a food in them that DeepSeek estimated. */
+  estimated?: boolean;
 };
 
 export type Resolution = {
@@ -102,6 +106,8 @@ export type CustomFood = {
   allergens: string[];
   referencePortion: { label: string; grams: number };
   synonyms: string[];
+  /** Its figures are DeepSeek's estimate. Gone once the person changes one of them. */
+  estimated?: true;
 };
 
 /** A product put into a batch by its barcode, at a weight the person gave. Taken by its barcode, never by its name. */

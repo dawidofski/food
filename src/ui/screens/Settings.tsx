@@ -122,29 +122,23 @@ function AiSettings() {
   return (
     <>
       <section aria-labelledby="ai-heading" className="space-y-3 card">
-        <h2 id="ai-heading" className="text-lg font-semibold">AI help for foods I can&rsquo;t match</h2>
+        <h2 id="ai-heading" className="text-lg font-semibold">Foods the app doesn&rsquo;t know</h2>
         <p className="text-sm">
-          Optional, and off by default. When a food you type is not in the database, the app can ask DeepSeek, an AI service, what it means.
+          Optional, and off by default. When you type or say a food the database does not have, DeepSeek, an AI service, estimates everything in
+          it, vitamins and minerals included, and it is logged straight away.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>
-            The text of the one phrase it could not match is sent to DeepSeek, a third party outside your device, and is handled under
-            DeepSeek&rsquo;s own data policy.
+            The figures are an estimate; nobody measured them. They are marked &ldquo;AI estimate&rdquo;, and the food is kept under My foods,
+            where you can correct it. Foods the database has keep the database&rsquo;s figures.
           </li>
           <li>
-            Only the phrase it could not match is sent, and nothing else. If nothing you typed could be matched at all,
-            the whole line you typed is sent instead, cut to its first 200 characters. Your diary, your profile, your
-            targets and your totals are never sent.
+            Your words for that food and how much of it are sent to DeepSeek, a third party outside your device, and are handled under
+            DeepSeek&rsquo;s own data policy. If no food can be made out at all, the whole line is sent instead. Either is cut to its first 300 characters.
           </li>
-          <li>
-            Two other things can be sent, each only when you ask for it by tapping a button. Asking what a dish is
-            made of sends the whole line you typed, up to 200 characters, even the part that was already matched.
-            Reading a recipe on the batches screen sends the text you pasted there, up to 2,000 characters. Nothing
-            is sent in either case unless you tap the button.
-          </li>
-          <li>
-            The AI never supplies nutrition and never picks a food. It only describes what your word means; the app then searches its own database, every number comes from that database, and you check the reading before anything is saved.
-          </li>
+          <li>Ingredients of a batch that the database does not have are sent and estimated the same way.</li>
+          <li>Reading a recipe on the batches screen sends the text you pasted there, up to 2,000 characters, when you tap the button.</li>
+          <li>Your diary, your profile, your targets and your totals are never sent.</li>
           <li>Your key stays on this device only. It is not part of the app&rsquo;s code and is removed if you erase everything.</li>
         </ul>
 
@@ -196,7 +190,7 @@ function AiSettings() {
                 onChange={(e) => toggle(e.target.checked)}
                 className="size-6"
               />
-              Use DeepSeek for foods I can&rsquo;t match
+              Let DeepSeek work out foods the app doesn&rsquo;t know
             </label>
             <div className="flex flex-wrap gap-2">
               {!replacing && (

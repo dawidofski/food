@@ -132,6 +132,12 @@ export const allergenRule: Rule = {
       );
     }
     // Reported whether or not a tag matched: an empty Open Food Facts allergen list is not an all-clear.
+    const guessed = ctx.foods.filter((f) => f.estimated);
+    if (guessed.length > 0) {
+      parts.push(
+        `could not fully check ${guessed.map((f) => (f.source === 'batch' ? `${f.name} (an estimated food went into it)` : f.name)).join(', ')}: DeepSeek, an AI, worked that food out, and what it says about allergens is a guess. Ask or read the packet before you eat it.`,
+      );
+    }
     const scanned = scannedFoods(ctx);
     if (scanned.length > 0) {
       parts.push(
@@ -165,6 +171,7 @@ export const allergenRule: Rule = {
     return h
       .map(({ food, tags }) => {
         if (food.source === 'custom') return `${food.name}: you set the tag ${tags.join(', ')} on this custom food, so this is your own statement.`;
+        if (food.source === 'ai') return `${food.name}: DeepSeek, an AI, expects ${tags.join(', ')} in it. That is a guess, and there may be more.`;
         if (food.source === 'off') {
           return `${food.name}: Open Food Facts lists ${tags.join(', ')} for this product. That list is contributed by the public, not measured, and may name less than the packet does.`;
         }
