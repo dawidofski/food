@@ -103,7 +103,12 @@ const HELPERS = `
   true`;
 
 const open = (action = 'android.intent.action.MAIN') => sh(`am start -W -n ${APP}/app.fooddiary.MainActivity -a ${action}`);
-/** Presses something in one of Android's own windows, by what is written on it. */
+/** Goes to the home screen and waits until it is there. A slow phone would otherwise show it over what is opened next. */
+async function home() {
+  sh('input keyevent HOME');
+  for (let i = 0; i < 20 && !/topResumedActivity=.*launcher/i.test(sh('dumpsys activity activities')); i++) await sleep(500);
+  await sleep(500);
+}
 /** Presses what says this, wherever it is on the screen; with `lower` it moves the page up until it is seen. */
 async function tap(pattern, seconds = 20, lower = false) {
   let before = '';
@@ -282,7 +287,7 @@ await check('the automatic backup is written where the person chose', async () =
 
 await check('what is kept outside the database is still there when the app is swept away at once', async () => {
   await p.run(`localStorage.setItem('fd.tried', 'yes'), true`);
-  sh('input keyevent HOME');
+  await home();
   await sleep(300);
   sh(`am force-stop ${APP}`);
   open();
@@ -321,7 +326,7 @@ await check('Update app fetches a newer version, and Android puts it over this o
     await tap(/^(update|install)$/i, 40);
     await until('the new version in its place', () => updated() !== before, 90);
     await sleep(2000);
-    sh('input keyevent HOME');
+    await home();
     open();
     await fresh();
     const now = (await p.run(`$db('entries')`)).length;
@@ -378,7 +383,7 @@ await check('it hears of a change, and cannot write', async () => {
   // Leaving the diary tells the true figures again.
   open();
   await sleep(1500);
-  sh('input keyevent HOME');
+  await home();
   await sleep(2500);
   sh(`am start -W -n app.statsreader/.ReaderActivity --es diary ${APP}`);
   await until('the true figures', () => /StatsReader: (allowed|changed): .*"energyKcal":1276/.test(logs()), 15);
@@ -387,7 +392,7 @@ await check('it hears of a change, and cannot write', async () => {
 });
 
 // The widgets, drawn by Android from what the app hands over, first on a plain page at the size of the drawings.
-sh('input keyevent HOME');
+await home();
 open();
 await sleep(2500);
 for (const night of ['no', 'yes']) {
@@ -423,7 +428,7 @@ for (const name of ['Whole day', 'Slim strip']) {
 }
 for (const night of ['no', 'yes']) {
   sh(`cmd uimode night ${night}`);
-  sh('input keyevent HOME');
+  await home();
   await sleep(3000);
   shot(`10-home-night-${night}`);
 }
@@ -468,7 +473,7 @@ await check('it draws a widget', async () => {
   await tap(/^display$/i);
   await tap(/^add whole day to the home screen$/i, 60, true);
   await tap(/^add (automatically|to home screen)$/i);
-  sh('input keyevent HOME');
+  await home();
   await until('the widget', () => spoken().length > 0);
   shot('13-release-widget');
   if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
