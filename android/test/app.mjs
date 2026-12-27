@@ -1,11 +1,11 @@
 // Drives the real app inside the emulator, the way a person would, and checks what it did.
-// Usage: node android/test/app.mjs <debug apk> <release apk> <folder for pictures>
+// Usage: node android/test/app.mjs <debug apk> <release apk> <folder for pictures> <apk that reads the figures>
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { diary, key } from './diary.mjs';
 
-const [debugApk, releaseApk, out] = process.argv.slice(2);
+const [debugApk, releaseApk, out, readerApk] = process.argv.slice(2);
 let APP = '';
 mkdirSync(out, { recursive: true });
 
@@ -25,7 +25,7 @@ function install(apk) {
 const quiet = (f) => { try { return f(); } catch { return ''; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (s) => console.log(`${new Date().toISOString().slice(11, 19)} ${s}`);
-const logs = () => adb('logcat', '-d', '-s', 'FoodDiary', 'AndroidRuntime', 'ActivityTaskManager');
+const logs = () => adb('logcat', '-d', '-s', 'FoodDiary', 'StatsReader', 'AndroidRuntime', 'ActivityTaskManager');
 const shot = (name) => writeFileSync(`${out}/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }));
 
 /** A crash or a hang of the app. The phone's own tools have theirs. */
@@ -139,6 +139,8 @@ async function tap(pattern, seconds = 20, lower = false) {
 
 // A hung home screen would otherwise put its window over the app. The log still says it, and the app's own is looked for.
 sh('settings put global hide_error_dialogs 1');
+// Before the diary, as someone may have it: Android then does not know the permission yet.
+adb('install', '-r', readerApk);
 say(`installed ${install(debugApk)}`);
 quiet(() => sh(`appwidget grantbind --package ${APP} --user 0`));
 quiet(() => sh('settings put system screen_off_timeout 1800000'));
@@ -345,6 +347,45 @@ await check('a link opens in the browser and never in the app', async () => {
   if (!(await p.run('location.href')).includes('/food/')) throw new Error('the app went to the link itself');
 });
 
+/** Opens the other app and gives what it was told, first without leave and then with it. */
+async function otherApp(picture) {
+  clearLog();
+  const told = (why) => new RegExp(`StatsReader: ${why}: (.*)`).exec(logs())?.[1];
+  const start = () => sh(`am start -W -n app.statsreader/.ReaderActivity --es diary ${APP}`);
+  start();
+  const before = await until('an answer', () => told('before'));
+  if (before !== 'refused') throw new Error(`without leave it was given ${before}`);
+  await sleep(1500);
+  shot(picture);
+  await tap(/^allow$/i);
+  return JSON.parse(await until('the figures', () => told('allowed')));
+}
+await check('another app reads the figures, and only once it is allowed to', async () => {
+  const s = await otherApp('6-other-app');
+  const [now, was] = [s.today, s.yesterday];
+  if (s.v !== 1 || s.days !== 30 || s.date !== key(0) || now.date !== key(0)) throw new Error(JSON.stringify(s));
+  if (now.food.entries !== 3 || now.food.nutrients.energyKcal !== 1276 || now.food.nutrients.proteinG !== 84 || s.targets.energyKcal !== 2200) throw new Error(JSON.stringify(s));
+  if (was.health.steps !== 8000 || was.health.sleepMinutes !== 450 || was.health.bedAt !== '23:30' || was.health.wakeAt !== '07:20' || was.health.weightKg !== 79.4) throw new Error(JSON.stringify(was));
+  if (Math.abs(Date.now() - Date.parse(s.updatedAt)) > 20 * 60_000) throw new Error(`told at ${s.updatedAt}`);
+  if (/lentils|oats|yoghurt/.test(JSON.stringify(s))) throw new Error('the names of the food are in it');
+  return `${s.size} characters, ${JSON.stringify(now.scores)}`;
+});
+await check('it hears of a change, and cannot write', async () => {
+  // The other app is still in front.
+  clearLog();
+  await p.run(`FoodDiaryAndroid.post(JSON.stringify({ id: 1e9, what: 'stats.set', data: { v: 1, date: 'x', targets: {}, days: [{}, {}] } }))`);
+  await until('the change', () => /StatsReader: changed: .*"date":"x"/.test(logs()), 15);
+  // Leaving the diary tells the true figures again.
+  open();
+  await sleep(1500);
+  sh('input keyevent HOME');
+  await sleep(2500);
+  sh(`am start -W -n app.statsreader/.ReaderActivity --es diary ${APP}`);
+  await until('the true figures', () => /StatsReader: (allowed|changed): .*"energyKcal":1276/.test(logs()), 15);
+  const wrote = quiet(() => sh(`content delete --uri content://${APP}.stats/summary 2>&1; true`));
+  if (!/read only|Permission Denial|SecurityException/i.test(wrote)) throw new Error(`deleting said: ${wrote}`);
+});
+
 // The widgets, drawn by Android from what the app hands over, first on a plain page at the size of the drawings.
 sh('input keyevent HOME');
 open();
@@ -420,6 +461,7 @@ await check('it reads Health Connect', async () => {
 });
 await sleep(2000);
 shot('12-release');
+await check('another app can read that version too', async () => { const s = await otherApp('12-other-app'); open(); return `${s.days} days`; });
 await check('it draws a widget', async () => {
   await tap(/^settings$/i);
   await tap(/^display$/i);

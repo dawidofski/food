@@ -3,6 +3,7 @@ import { loadDatasetMeta, type DatasetMeta } from '@/data/foodRepository';
 import { clearApiKey, getApiKey, isAiSwitchedOn, isLabelPhotoSwitchedOn, maskKey, setAiSwitch, setApiKey, setLabelPhotoSwitch } from '@/state/aiSettings';
 import { backupStatus } from '@/state/fileBackup';
 import { isApp } from '@/state/native';
+import { SHARED_DAYS } from '@/state/shareStats';
 import HealthConnectSource from '@/ui/components/HealthConnectSource';
 import HevySource from '@/ui/components/HevySource';
 import WidgetSettings from '@/ui/components/WidgetSettings';
@@ -53,6 +54,7 @@ export default function Settings({ onErased, onBroughtIn, open = 'profile' }: { 
           <HevySource onChanged={() => onBroughtIn?.()} />
           <SamsungSource onChanged={() => onBroughtIn?.()} />
           <AiSettings key={`ai-${version}`} />
+          {isApp() && <OtherApps />}
           <Credits />
         </>
       )}
@@ -71,6 +73,23 @@ export default function Settings({ onErased, onBroughtIn, open = 'profile' }: { 
       )}
       {isApp() && <UpdateApp />}
     </main>
+  );
+}
+
+/** Android holds the permission, so there is nothing to switch here: only what it covers, and how to take it back. */
+function OtherApps() {
+  return (
+    <section aria-labelledby="others-heading" className="space-y-3 card">
+      <h2 id="others-heading" className="text-lg font-semibold">Other apps on this phone</h2>
+      <p className="text-sm">
+        An app of yours can read your figures of the last {SHARED_DAYS} days here: food totals, targets, weight, sleep, steps, heart, workouts, scores and
+        streaks. It never gets the names of what you ate, your allergies or your keys, and it cannot change anything.
+      </p>
+      <p className="text-sm">
+        It has to ask first, and Android shows you its own window to allow it. To take that back, open the phone&rsquo;s settings, then Apps, that app,
+        and Permissions.
+      </p>
+    </section>
   );
 }
 

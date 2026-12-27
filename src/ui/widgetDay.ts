@@ -7,6 +7,7 @@ import { computeTargets } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS, type DayTotals, type MealGroup } from '@/domain/totals';
 import { loadDayHealth } from '@/state/dayHealth';
 import { askApp, isApp } from '@/state/native';
+import { sharedStats } from '@/state/shareStats';
 import type { DiaryEntry } from '@/types/diary';
 import type { Targets } from '@/types/profile';
 import { fmtAmount } from './components/NutrientBar';
@@ -80,15 +81,25 @@ export async function widgetDay(now: Date): Promise<WidgetDay> {
 
 let latest = 0;
 
-/** Hands today to the widgets. Does nothing in a browser, and a widget that cannot be drawn never disturbs the app. */
+/**
+ * Hands today to the widgets, and then the last weeks to the other apps the person lets read them. Does nothing in a
+ * browser, and neither ever disturbs the app.
+ */
 export async function refreshWidgets(now: Date = new Date()): Promise<void> {
   if (!isApp()) return;
+  const mine = ++latest;
   try {
-    const mine = ++latest;
     const day = await widgetDay(now);
     // Two changes close together: only what was worked out from the later one is sent.
     if (mine === latest) await askApp('widget.set', day);
   } catch {
     /* they keep what they last showed */
+  }
+  if (mine !== latest) return;
+  try {
+    const stats = await sharedStats(now);
+    if (mine === latest) await askApp('stats.set', stats);
+  } catch {
+    /* the other apps keep what they could read before */
   }
 }

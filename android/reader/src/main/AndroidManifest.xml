@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The builds for testing carry a name of their own, so both are asked for here. -->
+    <uses-permission android:name="app.fooddiary.permission.READ_STATS" />
+    <uses-permission android:name="app.fooddiary.test.permission.READ_STATS" />
+    <queries>
+        <package android:name="app.fooddiary" />
+        <package android:name="app.fooddiary.test" />
+    </queries>
+    <application android:label="Stats reader" android:theme="@android:style/Theme.Material.Light">
+        <activity android:name=".ReaderActivity" android:exported="true" />
+    </application>
+</manifest>

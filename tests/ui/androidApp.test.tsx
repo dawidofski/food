@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from '@/App';
-import { eraseEverything as erase, addEntry, allEntriesIncludingTombstones, deleteEntry, eraseEverything, getFileHandle, getHealthDay, getProfile, putFileHandle, putHealthDay, putProfile } from '@/data/db';
+import { eraseEverything as erase, addEntry, allEntriesIncludingTombstones, deleteEntry, eraseEverything, getFileHandle, getHealthDay, getProfile, putFileHandle, putActivities, putHealthDay, putProfile, saveWorkouts } from '@/data/db';
 import { exportAll, importAll } from '@/data/exportImport';
 import { localDayKey } from '@/domain/dayBoundary';
 import { backupNow, backupOnOpen, backupStatus, chooseBackupFile } from '@/state/fileBackup';
@@ -11,7 +11,8 @@ import { keepInApp } from '@/state/keep';
 import { askApp, isApp } from '@/state/native';
 import { lookForUpdateIfDue } from '@/state/appUpdate';
 import UpdateApp from '@/ui/components/UpdateApp';
-import { widgetDay } from '@/ui/widgetDay';
+import { refreshWidgets, widgetDay } from '@/ui/widgetDay';
+import { sharedStats, SHARED_DAYS } from '@/state/shareStats';
 import type { ClassificationFlags } from '@/types/nutrients';
 import { ownerProfile } from '../fixtures/profile';
 
@@ -385,6 +386,48 @@ describe('the widgets', () => {
     fireEvent.click(screen.getByRole('button', { name: /skip/i }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
   }, 20000);
+});
+
+describe('the figures other apps may read', () => {
+  const ago = (days: number, h = 12) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, 0, 0, 0); return d; };
+
+  test('are the last thirty days, with what is not known left out', async () => {
+    await putProfile({ ...ownerProfile, weightLog: [{ date: localDayKey(ago(1)), kg: 70 }], flaggedAllergens: ['peanut'] });
+    await addEntry(eaten('oats', 300, { meal: 'breakfast' }));
+    await addEntry(eaten('mystery', 200, { nutrients: { energyKcal: 200 }, coverage: { energyKcal: 'known', proteinG: 'unknown', carbG: 'unknown', fatG: 'unknown' } }));
+    await putHealthDay({ date: localDayKey(ago(1)), steps: 8000, sleepMinutes: 450, bedAt: 690, wakeAt: 440, typed: ['steps'] });
+    const s = await sharedStats(new Date());
+    expect(s).toMatchObject({ v: 1, date: localDayKey(new Date()), weight: { kg: 70 } });
+    expect(s.days).toHaveLength(SHARED_DAYS);
+    const [was, now] = s.days.slice(-2);
+    expect(now!.food).toMatchObject({ entries: 2, nutrients: { energyKcal: 500, proteinG: 10 }, mealsKcal: { breakfast: 300, other: 200 } });
+    expect(now!.food).toHaveProperty('atLeast', expect.arrayContaining(['proteinG', 'carbG', 'fatG']));
+    expect(now!.food).not.toHaveProperty('nutrients.zincMg');
+    expect(was!.food).toEqual({ entries: 0 });
+    expect(was!.health).toEqual({ steps: 8000, sleepMinutes: 450, bedAt: '23:30', wakeAt: '07:20', weightKg: 70 });
+    // The first day nothing at all is known about says so by saying nothing.
+    expect(s.days[0]).toMatchObject({ health: {}, workouts: [], activities: [] });
+    for (const secret of ['oats', 'mystery', 'peanut', ownerProfile.dob!]) expect(JSON.stringify(s)).not.toContain(secret);
+  });
+  test('a workout the watch saw too is there once', async () => {
+    await putProfile(ownerProfile);
+    const [startAt, endAt] = [ago(1, 10).toISOString(), ago(1, 11).toISOString()];
+    await saveWorkouts([{ id: 'hevy:1', title: 'Push', startAt, endAt, exercises: [{ title: 'Bench press', sets: [{ type: 'normal', weightKg: 50, reps: 10 }] }] }]);
+    await putActivities([{ id: 'a', type: 70, startAt, endAt, kcal: 320, avgHr: 118 }, { id: 'b', type: 79, startAt: ago(1, 17).toISOString(), endAt: ago(1, 18).toISOString(), distanceM: 2400 }]);
+    const day = (await sharedStats(new Date())).days.at(-2)!;
+    expect(day.workouts).toEqual([{ title: 'Push', startAt, minutes: 60, volumeKg: 500, exercises: 1, records: 0, kcal: 320, kcalIsEstimate: false, avgHr: 118 }]);
+    expect(day.activities).toEqual([expect.objectContaining({ title: 'Walk', minutes: 60, distanceM: 2400 })]);
+  });
+  test('follow what is logged, and are empty after erasing', async () => {
+    await putProfile(ownerProfile);
+    await addEntry(eaten('oats', 300));
+    await refreshWidgets();
+    expect(of('stats.set').at(-1)!.data.days.at(-1).food.entries).toBe(1);
+    await eraseEverything();
+    await refreshWidgets();
+    expect(of('stats.set').at(-1)!.data).toMatchObject({ rewards: { points: 0 }, targets: { isGeneric: true } });
+    expect(of('stats.set').at(-1)!.data.days.at(-1).food.entries).toBe(0);
+  });
 });
 
 describe('a newer version of the app', () => {
