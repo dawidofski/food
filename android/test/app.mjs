@@ -9,7 +9,8 @@ const [debugApk, releaseApk, out, readerApk] = process.argv.slice(2);
 let APP = '';
 mkdirSync(out, { recursive: true });
 
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64 << 20 }).replaceAll('\r', '');
+/** Nothing here takes two minutes; without an end, one command that hangs would hold up the whole test. */
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 120_000, killSignal: 'SIGKILL' }).replaceAll('\r', '');
 const sh = (cmd) => adb('shell', cmd);
 /** Installs it in place of any other, and says under which name: the builds for testing carry one of their own. */
 function install(apk) {
@@ -357,7 +358,8 @@ async function otherApp(picture) {
   clearLog();
   const told = (why) => new RegExp(`StatsReader: ${why}: (.*)`).exec(logs())?.[1];
   // In a cleared task (NEW_TASK and CLEAR_TASK): Android would otherwise bring back the one from before, still asking for the build it was opened for.
-  sh(`am start -W -f 0x10008000 -n app.statsreader/.ReaderActivity --es diary ${APP}`);
+  // Without -W, which waits for it to be drawn: Android's own question covers it at once.
+  sh(`am start -f 0x10008000 -n app.statsreader/.ReaderActivity --es diary ${APP}`);
   const before = await until('an answer', () => told('before'));
   if (before !== 'refused') throw new Error(`without leave it was given ${before}`);
   await sleep(1500);
@@ -385,7 +387,7 @@ await check('it hears of a change, and cannot write', async () => {
   await sleep(1500);
   await home();
   await sleep(2500);
-  sh(`am start -W -n app.statsreader/.ReaderActivity --es diary ${APP}`);
+  sh(`am start -n app.statsreader/.ReaderActivity --es diary ${APP}`);
   await until('the true figures', () => /StatsReader: (allowed|changed): .*"energyKcal":1276/.test(logs()), 15);
   const wrote = quiet(() => sh(`content delete --uri content://${APP}.stats/summary 2>&1; true`));
   if (!/read only|Permission Denial|SecurityException/i.test(wrote)) throw new Error(`deleting said: ${wrote}`);
