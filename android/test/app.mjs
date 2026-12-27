@@ -351,8 +351,8 @@ await check('a link opens in the browser and never in the app', async () => {
 async function otherApp(picture) {
   clearLog();
   const told = (why) => new RegExp(`StatsReader: ${why}: (.*)`).exec(logs())?.[1];
-  const start = () => sh(`am start -W -n app.statsreader/.ReaderActivity --es diary ${APP}`);
-  start();
+  // In a cleared task (NEW_TASK and CLEAR_TASK): Android would otherwise bring back the one from before, still asking for the build it was opened for.
+  sh(`am start -W -f 0x10008000 -n app.statsreader/.ReaderActivity --es diary ${APP}`);
   const before = await until('an answer', () => told('before'));
   if (before !== 'refused') throw new Error(`without leave it was given ${before}`);
   await sleep(1500);
