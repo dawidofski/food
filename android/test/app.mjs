@@ -397,6 +397,7 @@ for (const night of ['no', 'yes']) {
     sh(`am start -W -n ${APP}/app.fooddiary.WidgetsActivity`);
     await sleep(4000);
     shot(`7-widgets-night-${night}`);
+    if (!/the widget's edge is see-through/.test(logs())) throw new Error('it has a background');
     if (/a widget could not be drawn/.test(logs())) throw new Error('see the log');
     sh('input keyevent BACK');
   });

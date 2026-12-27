@@ -2,13 +2,14 @@ package app.fooddiary.widget
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -17,7 +18,6 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import app.fooddiary.LOG_FOOD
-import app.fooddiary.Look
 import app.fooddiary.MainActivity
 import app.fooddiary.R
 import app.fooddiary.TAG
@@ -128,14 +128,7 @@ object Widgets {
         val screen = context.resources.displayMetrics
         val room = 4f * screen.widthPixels * screen.heightPixels / of / 4
         val density = min(min(screen.density, 3f), sqrt(room / (size.width * size.height)))
-        fun picture(dark: Boolean) = Picture(context, dark).draw(strip, size.width, size.height, density, face)
-        val chosen = Look.chosenDark(context)
-        if (chosen == null && Build.VERSION.SDK_INT >= 31) {
-            // The home screen takes the right one by itself when the phone turns dark.
-            views.setIcon(R.id.face, "setImageIcon", Icon.createWithBitmap(picture(false)), Icon.createWithBitmap(picture(true)))
-        } else {
-            views.setImageViewBitmap(R.id.face, picture(chosen ?: Look.phoneIsDark(context)))
-        }
+        views.setImageViewBitmap(R.id.face, Picture(context, !paleWallpaper(context)).draw(strip, size.width, size.height, density, face))
         views.setContentDescription(R.id.face, words(context, face))
         views.setOnClickPendingIntent(R.id.face, opens(context, null))
         views.setViewVisibility(R.id.add, if (strip || face == null) View.GONE else View.VISIBLE)
@@ -146,6 +139,22 @@ object Widgets {
         }
         views.setOnClickPendingIntent(R.id.add, opens(context, LOG_FOOD))
         return views
+    }
+
+    /**
+     * Whether the phone finds its wallpaper light enough for dark lettering. White, as under most home-screen icons, when
+     * it does not say. Nothing tells an app that is not running of a new wallpaper; the next drawing follows it.
+     */
+    private fun paleWallpaper(context: Context): Boolean = try {
+        val colours = WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+        when {
+            colours == null -> false
+            Build.VERSION.SDK_INT >= 31 -> colours.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+            else -> colours.primaryColor.luminance() > 0.6f
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "the wallpaper's colours could not be read", e)
+        false
     }
 
     private fun opens(context: Context, action: String?): PendingIntent = PendingIntent.getActivity(

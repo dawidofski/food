@@ -107,6 +107,12 @@ class MainActivity : ComponentActivity() {
         bridge.say("do", what) { heard -> if (!heard) web.loadUrl("$HOME?do=$what") }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The wallpaper may have been changed since the widgets were drawn.
+        Widgets.redraw(this)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         paint(Look.isDark(this))
@@ -300,6 +306,5 @@ object Look {
     fun choose(context: Context, theme: String) {
         if (kept(context).getString("theme", "system") == theme) return
         kept(context).edit().putString("theme", theme).apply()
-        Widgets.redraw(context)
     }
 }

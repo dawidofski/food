@@ -2,10 +2,13 @@ package app.fooddiary.widget
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import app.fooddiary.R
@@ -24,21 +27,22 @@ private const val YOLK = "#F5BC42"
  * Draws a widget as the app draws the same things: its lettering, its dial and its bottle cap. A widget may only use the
  * phone's own lettering and simple shapes, so it is painted here and handed over as a picture of exactly its size.
  *
- * Everything is placed for a card of 352 by 188 (or 84) and scaled as one to the card there is; what is left over on the
+ * It has no background: the wallpaper shows through, and a soft shade right behind the drawing keeps it readable there.
+ *
+ * Everything is placed for a space of 352 by 188 (or 84) and scaled as one to the space there is; what is left over on the
  * longer side goes into the space between.
  */
-class Picture(private val context: Context, dark: Boolean) {
-    private val card = c(if (dark) INK else "#FFFFFF")
-    private val text = c(if (dark) "#F7F5F8" else INK)
-    private val muted = c(if (dark) "#CDC4D3" else "#65586F")
-    private val track = c(if (dark) "#3D3149" else "#E1DBE5")
-    private val tick = c(if (dark) "#65586F" else "#978AA1")
-    private val protein = c(if (dark) "#A878C4" else "#7A4A94")
+class Picture(private val context: Context, private val whiteLetters: Boolean) {
+    private val text = c(if (whiteLetters) "#FFFFFF" else INK)
+    private val muted = c(if (whiteLetters) "#F1EDF3" else "#3F3249")
+    private val track = c(if (whiteLetters) "#52FFFFFF" else "#42271C30")
+    private val tick = c(if (whiteLetters) "#FFFFFF" else INK)
+    private val protein = c(if (whiteLetters) "#A878C4" else "#7A4A94")
     private val meals = mapOf(
-        "breakfast" to c(if (dark) "#c99212" else "#c48600"),
-        "lunch" to c(if (dark) "#2f8f52" else "#1b6e3c"),
-        "dinner" to c(if (dark) "#e36a9f" else "#e0508c"),
-        "snack" to c(if (dark) "#4c8fdb" else "#3b78c9"),
+        "breakfast" to c(if (whiteLetters) "#c99212" else "#c48600"),
+        "lunch" to c(if (whiteLetters) "#2f8f52" else "#1b6e3c"),
+        "dinner" to c(if (whiteLetters) "#e36a9f" else "#e0508c"),
+        "snack" to c(if (whiteLetters) "#4c8fdb" else "#3b78c9"),
         "earlier" to c("#978AA1"),
     )
     private lateinit var on: Canvas
@@ -49,14 +53,31 @@ class Picture(private val context: Context, dark: Boolean) {
         on = Canvas(bitmap).apply { scale(density * scale, density * scale) }
         val w = width / scale
         val h = height / scale
-        val round = min(26f, h / 2)
-        on.drawRoundRect(RectF(0f, 0f, w, h), round, round, fill(card))
         when {
             face == null -> centred(context.getString(R.string.widget_empty), w / 2, h / 2 + 5, small(15f, text), w - 32)
             strip -> strip(w, h, face)
             else -> day(w, h, face)
         }
+        shade(bitmap, density * scale)
         return bitmap
+    }
+
+    /** Puts a blurred copy of what was drawn behind it, dark behind white lettering and white behind dark. */
+    private fun shade(bitmap: Bitmap, dot: Float) {
+        // Twice close by, since thin lettering leaves little once blurred, and once wider and fainter.
+        val shades = listOf(1.2f to 217, 1.2f to 217, 4f to 153).map { (blur, strength) ->
+            val at = IntArray(2)
+            Triple(bitmap.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(blur * dot, BlurMaskFilter.Blur.NORMAL) }, at), at, strength)
+        }
+        val under = Canvas(bitmap)
+        for ((copy, at, strength) in shades) {
+            under.drawBitmap(copy, at[0].toFloat(), at[1].toFloat(), Paint().apply {
+                color = if (whiteLetters) Color.BLACK else Color.WHITE
+                alpha = strength
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+            })
+            copy.recycle()
+        }
     }
 
     private fun day(w: Float, h: Float, f: JSONObject) {
@@ -129,7 +150,7 @@ class Picture(private val context: Context, dark: Boolean) {
             val long = i % 10 == 0
             val (ax, ay) = at(150f + i * 6, 87f)
             val (bx, by) = at(150f + i * 6, if (long) 77f else 82f)
-            on.drawLine(ax, ay, bx, by, line(tick, (if (long) 2.5f else 1.5f) * k).apply { if (!long) alpha = 140 })
+            on.drawLine(ax, ay, bx, by, line(tick, (if (long) 2.5f else 1.5f) * k).apply { alpha = if (long) 190 else 120 })
         }
         val circle = RectF(cx - 104f * k, cy - 104f * k, cx + 104f * k, cy + 104f * k)
         on.drawArc(circle, 150f, 240f, false, line(track, 20f * k))
@@ -209,7 +230,7 @@ class Picture(private val context: Context, dark: Boolean) {
     }
 
     private fun figure(size: Float, colour: Int) = lettering(size, colour, 700, 118).apply { letterSpacing = -0.015f }
-    private fun small(size: Float, colour: Int) = lettering(size, colour, 400, 100)
+    private fun small(size: Float, colour: Int) = lettering(size, colour, 500, 100)
 
     private fun lettering(size: Float, colour: Int, weight: Int, width: Int) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         typeface = faces.getOrPut(weight to width) { Typeface.Builder(context.assets, "archivo.ttf").setFontVariationSettings("'wght' $weight, 'wdth' $width").build() ?: Typeface.DEFAULT }
@@ -223,7 +244,7 @@ class Picture(private val context: Context, dark: Boolean) {
     private fun c(hex: String) = Color.parseColor(hex)
 
     companion object {
-        /** How much larger or smaller than the card it was drawn for. */
+        /** How much larger or smaller than the space it was drawn for. */
         fun scale(strip: Boolean, width: Float, height: Float): Float = min(width / 352f, height / (if (strip) 84f else 188f)).coerceIn(0.4f, 1.7f)
         private val faces = ConcurrentHashMap<Pair<Int, Int>, Typeface>()
     }
