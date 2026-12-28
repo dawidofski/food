@@ -29,7 +29,7 @@
     <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
     <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
 
-    <!-- Another app may read the day's figures once the person allows it in Android's own window. -->
+    <!-- Another app may read the diary once the person allows it in Android's own window. -->
     <permission
         android:name="${applicationId}.permission.READ_STATS"
         android:description="@string/read_stats_about"

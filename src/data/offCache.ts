@@ -72,6 +72,12 @@ export function offProductMeta(barcode: string): { fetchedAt: string; lastModifi
   return p.lastModified !== undefined ? { fetchedAt: p.fetchedAt, lastModified: p.lastModified } : { fetchedAt: p.fetchedAt };
 }
 
+/** What is known of a scanned product as a drink. One read before the app kept this is a drink only when a flag says so. */
+export function offDrink(barcode: string): { drink: boolean; alcoholGPer100?: number } {
+  const p = cache.meta.get(barcode);
+  return { drink: p?.drink ?? (p?.classification.sweetDrink === true), ...(p?.alcoholGPer100 !== undefined ? { alcoholGPer100: p.alcoholGPer100 } : {}) };
+}
+
 export type FindResult =
   | { kind: 'found'; product: OffProduct; fromCache: boolean }
   | { kind: 'not-found' }

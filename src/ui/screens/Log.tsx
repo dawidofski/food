@@ -7,12 +7,14 @@ import { amountText, asPicked, eatenFoods, lastFragment, lastSameMeal, recentAtM
 import { defaultDeps, useEntryFlow, type FlowDeps, type Outcome, type Place } from '@/state/useEntryFlow';
 import { localDayKey } from '@/domain/dayBoundary';
 import { mealFromClock } from '@/domain/meals';
+import { guessTags, tagsFor, type TagChoice } from '@/domain/entryDetails';
 import type { DiaryEntry, FoodRef, MealSlot } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
 import PlacePicker, { dayName, MEAL_NAME } from '@/ui/components/PlacePicker';
 import FitsToday from '@/ui/components/FitsToday';
 import Plate from '@/ui/components/Plate';
 import QuickAdd from '@/ui/components/QuickAdd';
+import TagPicker from '@/ui/components/TagPicker';
 import VoiceInput from '@/ui/components/VoiceInput';
 import { noEstimateText } from '@/ui/estimateText';
 import { fmtGrams } from '@/ui/format';
@@ -65,7 +67,9 @@ export default function Log({
 }) {
   const [dayKey, setDayKey] = useState(startPlace?.dayKey ?? localDayKey(deps.now()));
   const [meal, setMeal] = useState<MealSlot>(startPlace?.meal ?? mealFromClock(deps.now()));
-  const flow = useEntryFlow(deps, { dayKey, meal });
+  const [time, setTime] = useState<string | undefined>(startPlace?.time);
+  const [tagChoice, setTagChoice] = useState<TagChoice>({});
+  const flow = useEntryFlow(deps, { dayKey, meal, ...(time !== undefined ? { time } : {}), tags: tagChoice });
   const [plate, setPlate] = useState<Picked[]>([]);
   const [history, setHistory] = useState<DiaryEntry[]>([]);
   /** Bumped when the food data has been read, so suggestions appear without another key press. */
@@ -77,6 +81,7 @@ export default function Log({
   const todayKey = useToday(deps.now, (was, is) => {
     if (draft.trim() !== '' || plate.length > 0) return;
     setDayKey((k) => (k === was ? is : k));
+    setTime(undefined);
     setMeal(mealFromClock(deps.now()));
   });
   const [recent, setRecent] = useState<DiaryEntry[]>([]);
@@ -126,6 +131,8 @@ export default function Log({
     if (!flow.outcome) return;
     setDraft('');
     setPlate([]);
+    setTime(undefined);
+    setTagChoice({});
   }, [flow.outcome]);
 
   const slowDraft = useDeferredValue(draft);
@@ -223,7 +230,7 @@ export default function Log({
     <main className="mx-auto min-h-screen w-full max-w-xl space-y-4 p-4">
       <h1>What did you eat?</h1>
 
-      <PlacePicker dayKey={dayKey} meal={meal} todayKey={todayKey} onDay={setDayKey} onMeal={setMeal} />
+      <PlacePicker dayKey={dayKey} meal={meal} time={time} todayKey={todayKey} now={deps.now} onDay={(d) => { if (d !== dayKey) setTime(undefined); setDayKey(d); }} onMeal={setMeal} onTime={setTime} />
 
       {plate.length > 0 && (
         <Plate
@@ -248,6 +255,12 @@ export default function Log({
         />
         <button type="submit" className="min-h-14 rounded-xl bg-yolk-400 px-6 text-lg text-ink">Log</button>
       </form>
+      {pending && (
+        <TagPicker
+          value={tagsFor(guessTags({ text: draft, meal, items: plate }), tagChoice).tags ?? []}
+          onToggle={(t, on) => setTagChoice((c) => ({ ...c, [t]: on }))}
+        />
+      )}
       {pickNote !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{pickNote}</p>}
 
       {suggestions.length > 0 && !gateOpen && !flow.asking && flow.stage !== 'needsHelp' && (

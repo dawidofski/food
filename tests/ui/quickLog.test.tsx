@@ -277,3 +277,62 @@ describe('speaking an entry', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/needs a connection/i);
   });
 });
+
+describe('when, how and how much', () => {
+  test('without a tap it was eaten now, and the glass of it is counted', async () => {
+    render(<Log deps={deps} />);
+    type('coffee');
+    await press(/^log$/i);
+    const [e] = await stored();
+    expect(e).toMatchObject({ at: NOW.toISOString(), eatenAt: NOW.toISOString(), loggedAt: NOW.toISOString(), waterMl: 200, tags: [] });
+    expect(e).not.toHaveProperty('alcoholG');
+    expect(e).not.toHaveProperty('timeUnknown');
+  });
+  test('a time given today is when it was eaten, and one still to come is refused', async () => {
+    render(<Log deps={deps} />);
+    type('banana');
+    const time = () => screen.getByLabelText('or at');
+    fireEvent.change(time(), { target: { value: '23:00' } });
+    expect(await screen.findByText(/has not come yet/)).toBeTruthy();
+    fireEvent.change(time(), { target: { value: '07:10' } });
+    expect(screen.queryByText(/has not come yet/)).toBeNull();
+    await press(/^log$/i);
+    const [e] = await stored();
+    expect(e).toMatchObject({ eatenAt: new Date(2026, 11, 16, 7, 10).toISOString(), loggedAt: NOW.toISOString() });
+    expect(e!.at).toBe(e!.eatenAt);
+    expect(e).not.toHaveProperty('waterMl');
+  });
+  test('an earlier day asks for a rough time and may stay unknown', async () => {
+    render(<Log deps={deps} />);
+    await press('Yesterday');
+    expect(screen.getByRole('button', { name: 'Time not known' })).toHaveAttribute('aria-pressed', 'true');
+    type('banana');
+    await press(/^log$/i);
+    const [e] = await stored();
+    expect(e).toMatchObject({ timeUnknown: true, loggedAt: NOW.toISOString() });
+    expect(e).not.toHaveProperty('eatenAt');
+    cleanup();
+    render(<Log deps={deps} />);
+    await press('Yesterday');
+    fireEvent.change(screen.getByLabelText('or about'), { target: { value: '21:00' } });
+    type('banana');
+    await press(/^log$/i);
+    const later = (await stored(2)).find((x) => x.id !== e!.id)!;
+    expect(later.eatenAt).toBe(new Date(2026, 11, 15, 21, 0).toISOString());
+    expect(later).not.toHaveProperty('timeUnknown');
+  });
+  test('a tag is suggested, can be tapped away, and another added', async () => {
+    render(<Log deps={deps} />);
+    expect(screen.queryByRole('group', { name: 'Tags' })).toBeNull();
+    await press('Snack');
+    type('banana');
+    const tags = within(screen.getByRole('group', { name: 'Tags' }));
+    expect(tags.getByRole('button', { name: 'As a snack' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(tags.getByRole('button', { name: 'As a snack' }));
+    fireEvent.click(tags.getByRole('button', { name: 'Eating out' }));
+    await press(/^log$/i);
+    const [e] = await stored();
+    expect(e!.tags).toEqual(['eating out']);
+    expect(e).not.toHaveProperty('tagsGuessed');
+  });
+});

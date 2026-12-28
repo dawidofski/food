@@ -261,3 +261,28 @@ describe('editing the words warns before it discards hand-typed figures', () => 
     expect(screen.queryByTestId('edit-loses-figures')).toBeNull();
   });
 });
+
+describe('when it was eaten and its tags, afterwards', () => {
+  test('a made-up time becomes a real one, as a revision', async () => {
+    const at = new Date(); at.setDate(at.getDate() - 1); at.setHours(20, 30, 0, 0);
+    const e = await seed({ at: at.toISOString(), timeUnknown: true, tags: ['snack'], waterMl: 200 });
+    const changed: (string | undefined)[] = [];
+    render(<EntryDetail entry={e} deps={realDeps} onClose={() => {}} onChanged={(id?: string) => { changed.push(id); }} />);
+    const box = await screen.findByLabelText('Eaten at');
+    expect(box).toHaveValue('');
+    fireEvent.change(box, { target: { value: '19:15' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save time' })); });
+    await waitFor(() => expect(changed).toHaveLength(1));
+    const next = (await allEntriesIncludingTombstones()).find((x) => x.state === 'active')!;
+    at.setHours(19, 15);
+    expect(next).toMatchObject({ id: changed[0], revisionOf: e.id, at: at.toISOString(), eatenAt: at.toISOString(), tags: ['snack'], waterMl: 200 });
+    expect(next).not.toHaveProperty('timeUnknown');
+    expect(next).not.toHaveProperty('loggedAt');
+  });
+  test('a wrong guess is tapped away, and correcting the figures keeps the rest', async () => {
+    const e = await seed({ tags: ['sweet'], tagsGuessed: ['sweet'], loggedAt: '2026-12-01T10:00:00.000Z', alcoholG: 9 });
+    render(<EntryDetail entry={e} deps={realDeps} onClose={() => {}} onChanged={() => {}} />);
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Sweet' })); });
+    await waitFor(async () => expect((await allEntriesIncludingTombstones()).find((x) => x.state === 'active')).toMatchObject({ tags: [], revisionOf: e.id, loggedAt: '2026-12-01T10:00:00.000Z', alcoholG: 9 }));
+  });
+});

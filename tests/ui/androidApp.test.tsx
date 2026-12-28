@@ -36,7 +36,7 @@ const readings = () => ({ v: 2, days: [{ date: localDayKey(new Date()), steps: 8
 beforeEach(async () => {
   await eraseEverything();
   asked = [];
-  answers = { 'health.read': () => ({ state: 'read', readings: readings() }), 'health.allow': () => 'allowed', 'file.may': () => true, 'widget.pin': () => true };
+  answers = { 'health.read': () => ({ state: 'read', readings: readings() }), 'health.allow': () => 'allowed', 'file.may': () => true, 'widget.pin': () => true, 'history.have': () => ({}) };
   w.FoodDiaryAndroid = {
     post: (m: string) => {
       const { id, what, data } = JSON.parse(m);

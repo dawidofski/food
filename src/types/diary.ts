@@ -55,10 +55,29 @@ export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 /** In the order the day is drawn: breakfast, lunch, dinner, snack. */
 export const MEAL_SLOTS: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
+/** What an entry can be marked as. The words are also what other apps read, so they do not change. */
+export const ENTRY_TAGS = ['snack', 'sweet', 'delivery', 'eating out', 'home cooked'] as const;
+export type EntryTag = (typeof ENTRY_TAGS)[number];
+
 export type DiaryEntry = {
   id: string;
-  /** ISO datetime of when the food was eaten. */
+  /**
+   * ISO datetime the entry is filed under: `eatenAt` when there is one, otherwise a stand-in on the right day
+   * (`timeUnknown`) or, for an entry from before `eatenAt` existed, the moment it was logged.
+   */
   at: string;
+  /** ISO datetime the entry was first saved. A correction keeps it. Absent in older entries: see `loggedAtOf`. */
+  loggedAt?: string;
+  /** ISO datetime it was eaten: the moment of logging, unless the person gave another. Absent means nobody said. */
+  eatenAt?: string;
+  /** Absent in entries from before tags existed; empty means none applies. */
+  tags?: EntryTag[];
+  /** Those of `tags` that are only the app's guess. */
+  tagsGuessed?: EntryTag[];
+  /** Snapshotted at commit: millilitres of everything drunk in it. Absent means no drink that the app knows as one. */
+  waterMl?: number;
+  /** Snapshotted at commit: grams of alcohol. Absent means none, or not known; `classification.alcohol` tells which. */
+  alcoholG?: number;
   /**
    * The slot of the day the person put this food in. Absent means they never chose one: that is not the same as any
    * slot, and it is never filled in from `at`, because guessing would rewrite history they did not write.
@@ -66,7 +85,7 @@ export type DiaryEntry = {
   meal?: MealSlot;
   /**
    * True when `at` holds the right day but a made-up time: the entry was added afterwards, to an earlier day. A screen
-   * shows no clock time for it. Absent means `at` is when it was logged.
+   * shows no clock time for it.
    */
   timeUnknown?: true;
   /** Exactly what the user typed, kept verbatim so a mis-parse stays traceable. */

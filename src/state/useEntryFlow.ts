@@ -19,14 +19,16 @@ import { fillIn, type NoEstimate } from '@/state/estimate';
 import { loadReportedEnergy } from '@/data/reportedEnergy';
 import type { healthDaysBetween } from '@/data/healthDays';
 import { backdatedTime, mealFromClock } from '@/domain/meals';
+import { guessTags, momentOn, tagsFor, withEatenAt, withTag, type TagChoice } from '@/domain/entryDetails';
 import { computeTargets } from '@/domain/targets';
+import { drinksIn } from '@/state/drinks';
 import { dayTotals, weekContext } from '@/domain/totals';
 import { unusualServing, type UnusualServing } from '@/domain/unusualServing';
 import { catalogue } from '@/rules/catalogue';
 import { foodsAskedAbout, rememberedAnswers, rememberNo } from '@/state/safetyMemory';
 import { evaluate } from '@/rules/engine';
 import type { Context, FoodIdentity, Rule, RuleFailure, SafetyQuestion, WarningCard } from '@/rules/types';
-import type { DiaryEntry, FoodRef, FoodSource, Resolution, MealSlot } from '@/types/diary';
+import type { DiaryEntry, EntryTag, FoodRef, FoodSource, Resolution, MealSlot } from '@/types/diary';
 import type { DatasetFood } from '@/types/food';
 import type { NutrientKey } from '@/types/nutrients';
 import type { Profile } from '@/types/profile';
@@ -104,7 +106,14 @@ export const defaultDeps: FlowDeps = {
 };
 
 /** Where a new entry goes. A day other than today is one the person chose; without a meal the clock suggests one. */
-export type Place = { dayKey: string; meal?: MealSlot };
+export type Place = {
+  dayKey: string;
+  meal?: MealSlot;
+  /** The clock time it was eaten, `HH:MM`. Absent means now, or on an earlier day not known. */
+  time?: string;
+  /** The tags the person tapped on or off before logging. */
+  tags?: TagChoice;
+};
 
 /** What was stored, enough to say where it went and to take it back. */
 export type Logged = { entryId: string; dayKey: string; meal?: MealSlot; portionsTaken: { batchId: string; n: number }[] };
@@ -141,11 +150,14 @@ type Session = {
    * Set only by a correction: what the revision keeps from the entry as it was, because the food is not being
    * re-read. The entry's own resolution kind, its own entry-level fped and its corrected-figures list.
    */
-  kept?: { resolution: DiaryEntry['resolution']; fped: DiaryEntry['fped']; correctedKeys: NutrientKey[] };
+  kept?: { resolution: DiaryEntry['resolution']; fped: DiaryEntry['fped']; correctedKeys: NutrientKey[]; drinks: Pick<DiaryEntry, 'waterMl' | 'alcoholG'> };
   /** The meal the person chose or said. Absent means the clock suggests one. */
   meal?: MealSlot;
   /** Set only when this goes on an earlier day: the stand-in time it is stored at. */
   backdatedTo?: Date;
+  /** The time eaten the person gave. */
+  eatenAt?: Date;
+  tags?: TagChoice;
 };
 
 /** The entry being corrected. `at` is when the food was eaten, which a correction does not change. */
@@ -160,11 +172,18 @@ export type Revises = {
   meal?: DiaryEntry['meal'];
   /** Carried for the same reason: a revision must not turn a stand-in time into one that reads as real. */
   timeUnknown?: DiaryEntry['timeUnknown'];
-};
+} & Pick<DiaryEntry, 'loggedAt' | 'eatenAt' | 'tags' | 'tagsGuessed'>;
+
+const CARRIED = ['loggedAt', 'eatenAt', 'tags', 'tagsGuessed'] as const;
+const carried = (e: Pick<DiaryEntry, (typeof CARRIED)[number]>): Pick<DiaryEntry, (typeof CARRIED)[number]> =>
+  Object.fromEntries(CARRIED.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
+
+/** The drinks as an entry has them, for a change that leaves its food alone. */
+const drinksOf = ({ waterMl, alcoholG }: DiaryEntry): Pick<DiaryEntry, 'waterMl' | 'alcoholG'> => ({ ...(waterMl !== undefined ? { waterMl } : {}), ...(alcoholG !== undefined ? { alcoholG } : {}) });
 
 /** Everything a revision must carry over from the entry it replaces. */
 export const revisionOf = (e: DiaryEntry): Revises => ({
-  id: e.id, at: e.at, meal: e.meal, ...(e.timeUnknown ? { timeUnknown: true as const } : {}),
+  id: e.id, at: e.at, meal: e.meal, ...(e.timeUnknown ? { timeUnknown: true as const } : {}), ...carried(e),
 });
 
 export type EntryFlow = {
@@ -201,6 +220,10 @@ export type EntryFlow = {
   correctEntry: (entry: DiaryEntry, c: Correction) => Promise<void>;
   /** Change only which meal an entry belonged to, as a revision, without re-reading the food or re-running the gate. */
   setEntryMeal: (entry: DiaryEntry, meal: MealSlot) => Promise<DiaryEntry | undefined>;
+  /** Change only when it was eaten, the same way. */
+  setEntryTime: (entry: DiaryEntry, at: Date) => Promise<DiaryEntry | undefined>;
+  /** Put one tag on or take it off, the same way. */
+  setEntryTag: (entry: DiaryEntry, tag: EntryTag, on: boolean) => Promise<DiaryEntry | undefined>;
   /**
    * A food that is already known, at a gram amount the person set: the path a scanned barcode takes. The text is
    * only what gets stored as `rawText` and shown in the diary; the food is NOT searched for again, so no
@@ -371,10 +394,11 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     const d = depsRef.current;
     // Abandoning a correction changes nothing: the original stays exactly as it was.
     loggedRef.current = undefined;
+    const loggedAt = d.now().toISOString();
     if (s.revises && action === 'cancelled') return true;
     const entry: DiaryEntry = {
       id: globalThis.crypto.randomUUID(),
-      at: s.revises ? s.revises.at : (s.backdatedTo ?? d.now()).toISOString(),
+      at: s.revises ? s.revises.at : ((s.eatenAt ?? s.backdatedTo)?.toISOString() ?? loggedAt),
       rawText: s.text,
       resolution: s.kept?.resolution ?? (s.resolution.refs.some((r) => r.source === 'batch') ? 'batch' : s.viaAi ? 'ai' : 'local'),
       items: s.resolution.refs.map((r) => (r.source !== 'batch' ? r : {
@@ -401,6 +425,13 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
     const meal = s.revises ? s.revises.meal : (s.meal ?? mealFromClock(new Date(entry.at)));
     if (meal !== undefined) entry.meal = meal;
     if (s.revises ? s.revises.timeUnknown : s.backdatedTo) entry.timeUnknown = true;
+    if (s.revises) Object.assign(entry, carried(s.revises));
+    else {
+      entry.loggedAt = loggedAt;
+      if (!entry.timeUnknown) entry.eatenAt = entry.at;
+      Object.assign(entry, tagsFor(guessTags({ text: s.text, meal, classification: entry.classification, nutrients: entry.nutrients, items: entry.items }), s.tags));
+    }
+    Object.assign(entry, s.kept ? s.kept.drinks : drinksIn(entry.items, d.lookup));
     // A correction keeps the entry's own fped: the food is unchanged, so nothing is recomputed from the refs.
     const fped = s.kept ? s.kept.fped : sumFped(s.resolution.refs);
     if (fped) entry.fped = fped;
@@ -542,12 +573,11 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
 
         // An entry for an earlier day is judged against that day's total and the week that ended on it.
         const meal = revises ? undefined : (hint.meal ?? chosen?.meal);
-        const backdatedTo =
-          !revises && chosen !== undefined && chosen.dayKey !== localDayKey(d.now())
-            ? backdatedTime(chosen.dayKey, meal ?? mealFromClock(d.now()))
-            : undefined;
+        const earlier = !revises && chosen !== undefined && chosen.dayKey !== localDayKey(d.now());
+        const eatenAt = !revises && chosen?.time !== undefined ? momentOn(chosen.dayKey, chosen.time) : undefined;
+        const backdatedTo = earlier && !eatenAt ? backdatedTime(chosen.dayKey, meal ?? mealFromClock(d.now())) : undefined;
         // A changed entry is judged against the day it belongs to, not the day it is being changed on.
-        const now = revises ? new Date(revises.at) : (backdatedTo ?? d.now());
+        const now = revises ? new Date(revises.at) : (backdatedTo ?? (earlier ? eatenAt! : d.now()));
         const keys = last7DayKeys(now);
         // Started with the history read, not after it: the same figure the screens use, so the rules and the person see one
         // energy target. It never rejects; undefined means the formula.
@@ -585,6 +615,8 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
         const s: Session = {
           text, resolution, lines: lns, foods, answers: {}, viewedAlternatives: false, viaAi: byAi, carried, ...(revises ? { revises } : {}), ...(kept ? { kept } : {}),
           ...(backdatedTo ? { backdatedTo, meal: meal ?? mealFromClock(d.now()) } : meal ? { meal } : {}),
+          ...(eatenAt ? { eatenAt } : {}),
+          ...(!revises && chosen?.tags ? { tags: chosen.tags } : {}),
           base: {
             pending: resolution,
             foods,
@@ -645,7 +677,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
         confidence: 1,
       };
       revisesRef.current = revisionOf(entry);
-      keptRef.current = { resolution: entry.resolution, fped: entry.fped, correctedKeys: applied.correctedKeys };
+      keptRef.current = { resolution: entry.resolution, fped: entry.fped, correctedKeys: applied.correctedKeys, drinks: drinksOf(entry) };
       pendingResolution.current = null;
       // No parsed items: nothing is re-judged as an unusual serving, since the portion is not what changes.
       await run(entry.rawText, { items: [], resolution });
@@ -662,11 +694,15 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
    */
   const setEntryMeal = useCallback(async (entry: DiaryEntry, meal: MealSlot): Promise<DiaryEntry | undefined> => {
     if (entry.meal === meal) return undefined;
-    const d = depsRef.current;
-    const { id: _id, ...fields } = { ...entry, meal };
-    // The revision gets a new id, so the caller must follow it or it is left holding a superseded row.
-    return (d.store.reviseEntry ?? reviseEntry)(entry.id, fields);
+    // The app's own guess that it is a snack follows the meal; what the person said stays.
+    const guessed = entry.tagsGuessed?.includes('snack') === true;
+    const next = guessed ? withTag(entry, 'snack', false) : entry;
+    return replace(entry.id, { ...next, meal });
   }, []);
+  /** Stores the changed entry as a revision. It gets a new id, so the caller must follow it or be left holding a superseded row. */
+  const replace = (id: string, { id: _id, ...fields }: DiaryEntry): Promise<DiaryEntry> => (depsRef.current.store.reviseEntry ?? reviseEntry)(id, fields);
+  const setEntryTime = useCallback(async (entry: DiaryEntry, at: Date) => (entry.eatenAt === at.toISOString() ? undefined : replace(entry.id, withEatenAt(entry, at))), []);
+  const setEntryTag = useCallback(async (entry: DiaryEntry, tag: EntryTag, on: boolean) => replace(entry.id, withTag(entry, tag, on)), []);
 
   /**
    * Log a meal the person saved earlier.
@@ -737,7 +773,7 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
       }
       if (entry.correctedKeys && entry.correctedKeys.length > 0) {
         // Figures the person set by hand are theirs, and "the same again" means those.
-        keptRef.current = { resolution: entry.resolution, fped: entry.fped, correctedKeys: entry.correctedKeys };
+        keptRef.current = { resolution: entry.resolution, fped: entry.fped, correctedKeys: entry.correctedKeys, drinks: drinksOf(entry) };
         await run(entry.rawText, {
           items: [],
           resolution: {
@@ -828,6 +864,6 @@ export function useEntryFlow(deps: FlowDeps = defaultDeps, place?: Place): Entry
 
   return {
     stage, cards, questions, failures, lines, unresolved, asking, aiFailure, dataMissing, viewingAlternatives, outcome, error, lastText,
-    genericTargets, judgedDay, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, dismissOutcome,
+    genericTargets, judgedDay, storedCount, submit, submitKnownFood, submitPicked, relog, changeAmounts, submitSavedMeal, correctEntry, setEntryMeal, setEntryTime, setEntryTag, answer, addAnyway, showAlternatives, backToGate, cancel, edit, continueWithout, dismissOutcome,
   };
 }

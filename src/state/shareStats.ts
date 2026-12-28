@@ -19,19 +19,19 @@ import { NUTRIENT_KEYS, type NutrientKey } from '@/types/nutrients';
  * keeps the last ones it was given and hands them out as they are (`android/.../Stats.kt`); `docs/reading-from-another-app.md`
  * describes them for whoever writes that app, so a change here is a change there.
  *
- * Sums and measurements only: never what was eaten, allergens, conditions, date of birth or height. As everywhere, a figure
- * that is absent is not known, and is never zero.
+ * Sums and measurements only: never what was eaten (that is `shareHistory.ts`), allergens, conditions, date of birth or height.
+ * As everywhere, a figure that is absent is not known, and is never zero.
  */
 export const SHARED_DAYS = 30;
 
-const round = (v: number): number => Math.round(v * 100) / 100;
+export const round = (v: number): number => Math.round(v * 100) / 100;
 /** Minutes after midnight as "07:20". */
 const clock = (minutes: number): string => {
   const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 };
 /** Takes the absent figures out, so what is not known is not there. */
-function known<T extends Record<string, unknown>>(o: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+export function known<T extends Record<string, unknown>>(o: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
@@ -66,6 +66,19 @@ function trainingOf(h: DayHealth, kg: number | undefined) {
   };
 }
 
+/** One day as the other apps read it. `entries` may hold other days too; `kg` is what is reckoned with for the energy of a workout. */
+export function sharedDay(h: DayHealth, entries: DiaryEntry[], { kg, kgOn, food }: { kg: number | undefined; kgOn: Map<string, number>; food: number | undefined }) {
+  const { date: _date, typed: _typed, bedAt, wakeAt, ...measured } = h.day ?? { date: h.key };
+  return {
+    date: h.key,
+    food: foodOf(entries, h.key),
+    // `bedAt` counts from noon of the day before.
+    health: known({ ...measured, bedAt: bedAt === undefined ? undefined : clock(bedAt + 720), wakeAt: wakeAt === undefined ? undefined : clock(wakeAt), weightKg: kgOn.get(h.key) }),
+    ...trainingOf(h, kg),
+    scores: known({ day: h.total(food)?.score, food, energy: h.energy?.score }),
+  };
+}
+
 export async function sharedStats(now: Date) {
   const keys = lastNDayKeys(now, SHARED_DAYS);
   const today = keys[keys.length - 1]!;
@@ -77,18 +90,7 @@ export async function sharedStats(now: Date) {
   const weighed = latestWeight(profile);
   const scores = new Map(rewards.days.map((d) => [d.key, d.score ?? d.soFar]));
   const kgOn = new Map((profile?.weightLog ?? []).map((w) => [w.date, w.kg]));
-  const days = health.map((h) => {
-    const { date: _date, typed: _typed, bedAt, wakeAt, ...measured } = h.day ?? { date: h.key };
-    const food = scores.get(h.key);
-    return {
-      date: h.key,
-      food: foodOf(entries, h.key),
-      // `bedAt` counts from noon of the day before.
-      health: known({ ...measured, bedAt: bedAt === undefined ? undefined : clock(bedAt + 720), wakeAt: wakeAt === undefined ? undefined : clock(wakeAt), weightKg: kgOn.get(h.key) }),
-      ...trainingOf(h, weighed?.kg),
-      scores: known({ day: h.total(food)?.score, food, energy: h.energy?.score }),
-    };
-  });
+  const days = health.map((h) => sharedDay(h, entries, { kg: weighed?.kg, kgOn, food: scores.get(h.key) }));
   return {
     v: 1,
     /** The day the last of `days` is about. */

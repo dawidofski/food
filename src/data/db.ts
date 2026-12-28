@@ -601,7 +601,7 @@ export async function setDose(date: string, s: Supplement, units: number): Promi
   const id = doseId(date, s.id);
   if (units <= 0) return void (await d.delete('supplementDoses', id));
   const had = await d.get('supplementDoses', id);
-  await d.put('supplementDoses', had ? { ...had, units } : doseOf(date, s, units));
+  await d.put('supplementDoses', had ? { ...had, units } : { ...doseOf(date, s, units), loggedAt: new Date().toISOString() });
 }
 
 /** Everything taken from one day to another, both included. */

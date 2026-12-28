@@ -393,6 +393,68 @@ await check('it hears of a change, and cannot write', async () => {
   if (!/read only|Permission Denial|SecurityException/i.test(wrote)) throw new Error(`deleting said: ${wrote}`);
 });
 
+/** What the other app gets from this address while Food Diary itself is not running. */
+async function asks(what, running = false) {
+  if (!running) sh(`am force-stop ${APP}`);
+  clearLog();
+  sh(`am start -f 0x10008000 -n app.statsreader/.ReaderActivity --es diary ${APP} --es ask '${what}'`);
+  const said = await until(`an answer to ${what}`, () => /StatsReader: answer: (.*)/.exec(logs())?.[1]);
+  if (!said.startsWith('{')) return { said, rows: [] };
+  return { ...JSON.parse(said), count: JSON.parse(said).rows, rows: [...logs().matchAll(/StatsReader: row: (.*)/g)].map((m) => JSON.parse(m[1])) };
+}
+await check('another app reads the single entries while the diary is closed', async () => {
+  // A supplement taken yesterday, and a day called complete, told when the diary is left.
+  open();
+  await fresh();
+  await p.run(`new Promise((ok, no) => { const o = indexedDB.open('food-diary'); o.onsuccess = () => { const t = o.result.transaction('supplementDoses', 'readwrite'); t.objectStore('supplementDoses').put({ id: '${key(1)}|z', date: '${key(1)}', supplementId: 'z', name: 'Zinc', unit: 'tablet', units: 2, amounts: { zincMg: 25 }, loggedAt: new Date().toISOString() }); t.oncomplete = () => { o.result.close(); ok(true); }; t.onerror = () => no(t.error); }; })`);
+  await p.run(`localStorage.setItem('fd.completeDays', '["${key(1)}"]')`);
+  clearLog();
+  await home();
+  await until('the history being told', () => /history for other apps: supplements, 1 new/.test(logs()) && /history for other apps: days, [1-9]/.test(logs()));
+  const s = await asks(`/entries?from=${key(0)}&to=${key(0)}`);
+  const live = s.rows.filter((e) => e.state === 'live');
+  if (s.v !== 1 || live.length !== 3 || !live.some((e) => e.label === 'lentils with rice' && e.meal === 'lunch' && e.nutrients.energyKcal === 764 && e.loggedAt && !e.eatenAt && !e.timeUnknown)) throw new Error(JSON.stringify(s));
+  // The apple that was logged and taken back earlier.
+  const back = s.rows.find((e) => e.state === 'deleted');
+  if (!back || !back.eatenAt || !back.loggedAt || !Array.isArray(back.tags) || !/[+-]\d\d:\d\d$/.test(back.eatenAt)) throw new Error(`the deleted one: ${JSON.stringify(back)}`);
+  if (Math.abs(Date.now() - Date.parse(s.updatedAt)) > 20 * 60_000) throw new Error(`told at ${s.updatedAt}`);
+  return `${s.count} rows, the deleted one is ${JSON.stringify(back)}`;
+});
+await check('and the days, the supplements and only what changed', async () => {
+  const days = await asks(`/days?from=${key(59)}`);
+  const last = days.rows.at(-1);
+  if (days.count !== 60 || days.rows[0].date !== key(59) || last.date !== key(0) || last.food.nutrients.energyKcal !== 1276 || 'complete' in last) throw new Error(JSON.stringify(days));
+  const was = await asks(`/days?from=${key(1)}&to=${key(1)}`);
+  if (was.rows[0].complete !== true || was.rows[0].health.steps !== 8000) throw new Error(JSON.stringify(was));
+  const taken = await asks('/supplements');
+  if (taken.count !== 1 || taken.rows[0].name !== 'Zinc' || taken.rows[0].units !== 2 || taken.rows[0].amounts.zincMg !== 50) throw new Error(JSON.stringify(taken));
+  const all = await asks('/entries');
+  const none = await asks(`/entries?changedSince=${all.updatedAt}`);
+  if (none.count !== 0 || none.updatedAt !== all.updatedAt) throw new Error(JSON.stringify(none));
+  const since = await asks('/entries?changedSince=2020-01-01T00:00:00Z');
+  if (since.count !== all.count || all.count < 180) throw new Error(`${since.count} of ${all.count}`);
+  const wrongDay = await asks('/entries?from=yesterday');
+  if (!wrongDay.said?.startsWith('wrong: from is not a day')) throw new Error(JSON.stringify(wrongDay));
+  return `${days.count} days, ${all.count} entries in all`;
+});
+await check('a deleted entry is told as a change', async () => {
+  open();
+  await fresh();
+  const before = await asks('/entries', true);
+  await p.run(`new Promise((ok, no) => { const o = indexedDB.open('food-diary'); o.onsuccess = () => { const t = o.result.transaction('entries', 'readwrite'); const s = t.objectStore('entries'); s.get('b60').onsuccess = (e) => s.put({ ...e.target.result, state: 'deleted' }); t.oncomplete = () => { o.result.close(); ok(true); }; t.onerror = () => no(t.error); }; })`);
+  open();
+  await sleep(1500);
+  clearLog();
+  await home();
+  await until('the change', () => /history for other apps: entries, 1 new or changed/.test(logs()));
+  await until('the other app hearing of it', () => /StatsReader: heard: entries/.test(logs()), 15);
+  const s = await asks(`/entries?changedSince=${before.updatedAt}`);
+  if (s.count !== 1 || s.rows[0].id !== 'b60' || s.rows[0].state !== 'deleted' || s.rows[0].label !== 'oats') throw new Error(JSON.stringify(s));
+});
+// The app was stopped, so the page the next checks speak to is a new one.
+open();
+await fresh();
+
 // The widgets, drawn by Android from what the app hands over, first on a plain page at the size of the drawings.
 await home();
 open();
@@ -470,6 +532,12 @@ await check('it reads Health Connect', async () => {
 await sleep(2000);
 shot('12-release');
 await check('another app can read that version too', async () => { const s = await otherApp('12-other-app'); open(); return `${s.days} days`; });
+await check('and its days, while it is closed', async () => {
+  const s = await asks('/days');
+  open();
+  if (s.count < 1 || s.rows.at(-1).date !== key(0)) throw new Error(JSON.stringify(s));
+  return `${s.count} days`;
+});
 await check('it draws a widget', async () => {
   await tap(/^settings$/i);
   await tap(/^display$/i);

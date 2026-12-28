@@ -7,6 +7,7 @@ import { computeTargets } from '@/domain/targets';
 import { dayTotals, mealTotals, MEAL_GROUPS, type DayTotals, type MealGroup } from '@/domain/totals';
 import { loadDayHealth } from '@/state/dayHealth';
 import { askApp, isApp } from '@/state/native';
+import { shareHistory } from '@/state/shareHistory';
 import { sharedStats } from '@/state/shareStats';
 import type { DiaryEntry } from '@/types/diary';
 import type { Targets } from '@/types/profile';
@@ -82,8 +83,8 @@ export async function widgetDay(now: Date): Promise<WidgetDay> {
 let latest = 0;
 
 /**
- * Hands today to the widgets, and then the last weeks to the other apps the person lets read them. Does nothing in a
- * browser, and neither ever disturbs the app.
+ * Hands today to the widgets, and then the last weeks and the whole history to the other apps the person lets read them.
+ * Does nothing in a browser, and none of it ever disturbs the app.
  */
 export async function refreshWidgets(now: Date = new Date()): Promise<void> {
   if (!isApp()) return;
@@ -101,5 +102,11 @@ export async function refreshWidgets(now: Date = new Date()): Promise<void> {
     if (mine === latest) await askApp('stats.set', stats);
   } catch {
     /* the other apps keep what they could read before */
+  }
+  if (mine !== latest) return;
+  try {
+    await shareHistory(now, () => mine === latest);
+  } catch {
+    /* what did not get across goes with the next change */
   }
 }

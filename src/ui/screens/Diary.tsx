@@ -26,6 +26,7 @@ import MealSection from '@/ui/components/MealSection';
 import BuildPrompt from '@/ui/components/BuildPrompt';
 import UpdateApp from '@/ui/components/UpdateApp';
 import BackupNudge from '@/ui/components/BackupNudge';
+import CompleteDay from '@/ui/components/CompleteDay';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
 import { fmtAmount } from '@/ui/components/NutrientBar';
 import OpenFoodFactsBadge from '@/ui/components/OpenFoodFactsBadge';
@@ -310,6 +311,7 @@ export default function Diary({
           </MealSection>
         );
       })}</div>}
+      {loaded && !loadError && <CompleteDay dayKey={dayKey} isToday={dayKey === todayKey} empty={dayEntries.length === 0} {...(onChanged ? { onChanged } : {})} />}
 
       {loaded && !loadError && intake === 'unreadable' && <p role="alert" className="text-sm">Your supplements could not be read. Nothing has been lost.</p>}
       {loaded && !loadError && typeof intake === 'object' && <DayIntake day={intake} {...(onSupplements ? { onSetUp: onSupplements } : {})} />}

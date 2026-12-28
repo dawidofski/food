@@ -42,6 +42,10 @@ export type OffProduct = {
   perMlNotPerGram: boolean;
   /** False when no NOVA group was given: `classification.novaGroup` is then 1 meaning "not flagged". */
   novaKnown: boolean;
+  /** Open Food Facts files it under drinks. Absent in a product read before the app asked. */
+  drink?: boolean;
+  /** Grams of alcohol per 100 ml, from the strength on the label. Absent = not given. */
+  alcoholGPer100?: number;
   /** Plain sentences naming what Open Food Facts did not tell us. */
   gaps: string[];
 };

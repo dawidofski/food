@@ -4,6 +4,7 @@ import {
 } from '@/data/db';
 import { API_KEY_LS } from '@/state/aiSettings';
 import { readCheckIns } from '@/state/checkIns';
+import { COMPLETE_DAYS_LS, joinCompleteDays } from '@/state/completeDays';
 import { readExperiments } from '@/state/experiments';
 import { mergeRewards } from '@/state/rewards';
 import { LAST_EXPORT_KEY, NUDGE_DISMISSED_KEY } from '@/state/backupReminder';
@@ -183,6 +184,10 @@ function entry(v: unknown, i: number): DiaryEntry {
   // build), and an entry in no rendered group is invisible, which reads as lost food.
   if (o.meal !== undefined) oneOf(o.meal, [...MEAL_SLOTS], `${w} meal`);
   if (o.timeUnknown !== undefined && o.timeUnknown !== true) fail(`${w} timeUnknown`, 'must be true or left out');
+  for (const k of ['loggedAt', 'eatenAt']) if (o[k] !== undefined) time(o[k], `${w} ${k}`);
+  for (const k of ['waterMl', 'alcoholG']) if (o[k] !== undefined && num(o[k], `${w} ${k}`) < 0) fail(`${w} ${k}`, 'must not be negative');
+  // A tag this build does not know is kept, for the reason given at correctedKeys below.
+  for (const k of ['tags', 'tagsGuessed']) if (o[k] !== undefined) strings(o[k], `${w} ${k}`);
   // Absent means no correction. A present value must be a list of strings; anything else is a damaged file.
   // An UNKNOWN string key is accepted: a backup from a newer version may name a figure this build lacks. Such a key
   // cannot produce a wrong figure, only an unnamed one, and the badge and the entry screen both skip it. Refusing the
@@ -358,6 +363,7 @@ function dose(v: unknown, i: number): SupplementDose {
   if (num(o.units, `${w} units`) <= 0) fail(`${w} units`, 'must be more than 0');
   numberMap(o.amounts, `${w} amounts`);
   if (o.everyDays !== undefined && num(o.everyDays, `${w} days between`) < 1) fail(`${w} days between`, 'must be 1 or more');
+  if (o.loggedAt !== undefined) time(o.loggedAt, `${w} loggedAt`);
   return v as SupplementDose;
 }
 
@@ -498,6 +504,7 @@ const MERGED: Record<string, (mine: string, theirs: string) => string> = {
     return JSON.stringify([...a, ...readExperiments(theirs).filter((e) => !a.some((x) => x.id === e.id))].sort((x, y) => (x.start < y.start ? -1 : 1)));
   },
   [lsKey('rewards')]: mergeRewards,
+  [COMPLETE_DAYS_LS]: joinCompleteDays,
 };
 
 /**

@@ -28,6 +28,17 @@ export type DayHealth = {
 /** Reaches back far enough for the person's own usual. */
 const BACK_DAYS = 29;
 
+function groupByDay<T extends { startAt: string }>(rows: readonly T[], dayOf: (iso: string) => string): Map<string, T[]> {
+  const by = new Map<string, T[]>();
+  for (const r of rows) {
+    const key = dayOf(r.startAt);
+    const list = by.get(key);
+    if (list) list.push(r);
+    else by.set(key, [r]);
+  }
+  return by;
+}
+
 /** Several days at once, oldest first. */
 export async function loadDayHealths(keys: readonly string[]): Promise<DayHealth[]> {
   const first = keys[0];
@@ -40,6 +51,10 @@ export async function loadDayHealths(keys: readonly string[]): Promise<DayHealth
   const dayOf = (iso: string): string => localDayKey(new Date(iso));
   const goals = getGoals();
   const bests = newBests(workouts);
+  const trained = groupByDay(workouts, dayOf);
+  const moved = groupByDay(activities, dayOf);
+  /** What began in the seven days up to `key`, so that years of days do not each look through years of training. */
+  const week7 = <T,>(by: Map<string, T[]>, key: string): T[] => Array.from({ length: 7 }, (_, i) => by.get(addDays(key, i - 6)) ?? []).flat();
   // Without a source of training nobody can say there was none.
   const known = workouts.length > 0 || activities.length > 0 || lastHealthLink() !== null;
   return keys.map((key) => {
@@ -47,14 +62,14 @@ export async function loadDayHealths(keys: readonly string[]): Promise<DayHealth
     const energy = energyScore(key, byKey);
     const at = new Date(`${key}T12:00:00`);
     const stepGoal = goals.stepsPerDay ?? usualStepGoal(profile, at);
-    const week = known ? weekOfExercise(key, dayOf, workouts, activities) : undefined;
+    const week = known ? weekOfExercise(key, dayOf, week7(trained, key), week7(moved, key)) : undefined;
     const log = (profile?.weightLog ?? []).filter((w) => w.date <= key);
     const kg = latestWeight({ weightLog: log })?.kg;
     return {
       key,
       ...(day ? { day } : {}), ...(energy ? { energy } : {}), ...(week ? { week } : {}),
-      workouts: workouts.filter((w) => dayOf(w.startAt) === key),
-      activities: activities.filter((a) => dayOf(a.startAt) === key),
+      workouts: trained.get(key) ?? [],
+      activities: moved.get(key) ?? [],
       bests,
       stepGoal,
       total: (food) => totalScore({

@@ -281,6 +281,11 @@ export function mapOffPayload(raw: unknown, fetchedAtISO: string): OffLookupResu
 
   const gaps = buildGaps(missing, nova !== null, allergens, traces, perMlNotPerGram);
 
+  // The strength is a percentage by volume whatever the other figures are per, and a millilitre of alcohol weighs 0.789 g.
+  const strength = num(nutriments['alcohol_100g']) ?? num(nutriments['alcohol_value']);
+
+  const drink = has(BEVERAGE) || has(ALCOHOLIC);
+
   const mapped: OffProduct = {
     barcode,
     name,
@@ -291,6 +296,9 @@ export function mapOffPayload(raw: unknown, fetchedAtISO: string): OffLookupResu
     fetchedAt: fetchedAtISO,
     perMlNotPerGram,
     novaKnown: nova !== null,
+    drink,
+    // Only for a drink: of a cake with rum in it the figure may as well be by weight.
+    ...(drink && strength !== undefined && strength > 0 && strength <= 100 ? { alcoholGPer100: Math.round(strength * 0.789 * 100) / 100 } : {}),
     gaps,
   };
   const brand = brandOf(product);

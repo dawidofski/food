@@ -151,3 +151,14 @@ describe('diary', () => {
     expect(container.textContent).not.toMatch(/NaN|Infinity/);
   });
 });
+
+test('a day is called complete with one switch, and it is remembered', async () => {
+  let told = 0;
+  render(<Diary deps={realDeps} onChanged={() => { told += 1; }} />);
+  fireEvent.click(await screen.findByRole('switch', { name: 'I ate nothing today' }));
+  expect(told).toBe(1);
+  cleanup();
+  await seed();
+  render(<Diary deps={realDeps} />);
+  expect(await screen.findByRole('switch', { name: 'I logged everything today' })).toBeChecked();
+});

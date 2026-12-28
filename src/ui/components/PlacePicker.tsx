@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { momentOn } from '@/domain/entryDetails';
 import { localDayKey } from '@/domain/dayBoundary';
 import { MEAL_SLOTS, type MealSlot } from '@/types/diary';
 
@@ -21,16 +23,22 @@ const chip = (on: boolean): string =>
     on ? 'border-slate-900 dark:border-slate-100 bg-yolk-400 text-ink' : 'border-slate-500'
   }`;
 
-/** Which day and meal the next entry goes to. Starts at now, so it only needs touching when that is wrong. */
+/** Which day, meal and time the next entry goes to. Starts at now, so it only needs touching when that is wrong. */
 export default function PlacePicker({
-  dayKey, meal, todayKey, onDay, onMeal,
+  dayKey, meal, time, todayKey, now, onDay, onMeal, onTime,
 }: {
   dayKey: string;
   meal: MealSlot;
+  /** The time eaten the person gave. Absent means now, or on an earlier day not known. */
+  time?: string | undefined;
   todayKey: string;
+  now: () => Date;
   onDay: (dayKey: string) => void;
   onMeal: (meal: MealSlot) => void;
+  onTime: (time: string | undefined) => void;
 }) {
+  const [early, setEarly] = useState(false);
+  const isToday = dayKey === todayKey;
   const yesterday = shift(todayKey, -1);
   return (
     <div className="space-y-2">
@@ -54,6 +62,25 @@ export default function PlacePicker({
           className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-500 bg-white dark:bg-slate-950 px-3 text-sm"
         />
       </div>
+      <div role="group" aria-label="When did you eat it?" className="flex items-center gap-1">
+        <button type="button" aria-pressed={time === undefined} onClick={() => { setEarly(false); onTime(undefined); }} className={chip(time === undefined)}>
+          {isToday ? 'Eaten now' : 'Time not known'}
+        </button>
+        <label className="pl-2 text-sm" htmlFor="entry-eaten-at">{isToday ? 'or at' : 'or about'}</label>
+        <input
+          id="entry-eaten-at"
+          type="time"
+          value={time ?? ''}
+          onChange={(e) => {
+            const t = e.target.value;
+            const ahead = t !== '' && momentOn(dayKey, t) > now();
+            setEarly(ahead);
+            onTime(t === '' || ahead ? undefined : t);
+          }}
+          className="min-h-11 min-w-0 flex-1 rounded-full border border-slate-500 bg-white dark:bg-slate-950 px-3 text-sm"
+        />
+      </div>
+      {early && <p role="alert" className="text-sm">That time has not come yet today. If you ate it then yesterday, choose Yesterday first.</p>}
     </div>
   );
 }

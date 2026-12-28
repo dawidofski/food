@@ -41,6 +41,8 @@ export type SupplementDose = {
   units: number;
   /** For one unit. */
   amounts: Amounts;
+  /** ISO datetime it was ticked off, which need not be when it was taken. Absent in older ones. */
+  loggedAt?: string;
   /** How many days it was meant to last, when that was more than one. Two set days a week make it 3.5. */
   everyDays?: number;
 };

@@ -16,7 +16,9 @@ import EstimateBadge from '@/ui/components/EstimateBadge';
 import { noEstimateText } from '@/ui/estimateText';
 import SelfReportedBadge from '@/ui/components/SelfReportedBadge';
 import CorrectedBadge from '@/ui/components/CorrectedBadge';
+import EntryTime from '@/ui/components/EntryTime';
 import MealPicker from '@/ui/components/MealPicker';
+import TagPicker from '@/ui/components/TagPicker';
 import { useAppBack } from '@/ui/useAppBack';
 import WarningGate from './WarningGate';
 import { fieldClass } from './FirstRun';
@@ -104,6 +106,16 @@ export default function EntryDetail({
   const [figureError, setFigureError] = useState<string | null>(null);
   const [mealError, setMealError] = useState<string | null>(null);
   const [mealSaving, setMealSaving] = useState(false);
+  /** Changes what goes with the entry and not its food. A revision has a new id; without handing it up, the diary reloads, cannot find this entry and closes the screen under the person. */
+  const change = (save: () => Promise<DiaryEntry | undefined>, what: string) => {
+    if (mealSaving) return;
+    setMealError(null);
+    setMealSaving(true);
+    void save()
+      .then((revision) => onChanged(revision?.id))
+      .catch(() => setMealError(`${what} could not be changed. The entry is unchanged.`))
+      .finally(() => setMealSaving(false));
+  };
 
   useEffect(() => {
     if (!flow.outcome) return;
@@ -169,20 +181,11 @@ export default function EntryDetail({
         // row the pending correction is about, and discard it.
         disabled={mealSaving || gateOpen}
         onChange={(m) => {
-          if (m === entry.meal || mealSaving) return;
-          setMealError(null);
-          setMealSaving(true);
-          void flow
-            .setEntryMeal(entry, m)
-            .then((revision) => {
-              // A revision has a new id; without handing it up, the diary reloads, cannot find this entry and
-              // closes the screen under the person.
-              onChanged(revision?.id);
-            })
-            .catch(() => setMealError('That meal could not be changed. The entry is unchanged.'))
-            .finally(() => setMealSaving(false));
+          if (m !== entry.meal) change(() => flow.setEntryMeal(entry, m), 'That meal');
         }}
       />
+      <EntryTime entry={entry} now={deps.now} disabled={mealSaving || gateOpen} onSave={(at) => change(() => flow.setEntryTime(entry, at), 'That time')} />
+      <TagPicker value={entry.tags ?? []} disabled={mealSaving || gateOpen} onToggle={(t, on) => change(() => flow.setEntryTag(entry, t, on), 'That tag')} />
       {mealError && <p role="alert" className="text-sm">{mealError}</p>}
 
       <ul className="space-y-1">

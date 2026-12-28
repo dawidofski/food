@@ -113,6 +113,8 @@ class Bridge(private val app: MainActivity, private val web: WebView) {
         "photos.forget" -> withContext(Dispatchers.IO) { app.photos().deleteRecursively() }.let { }
         "widget.set" -> withContext(Dispatchers.Default) { Widgets.keep(app, data) }
         "stats.set" -> withContext(Dispatchers.Default) { Stats.keep(app, data) }
+        "history.have" -> withContext(Dispatchers.IO) { History.have(app, data.getString("kind")) }
+        "history.set" -> withContext(Dispatchers.IO) { History.take(app, data) }
         "update.check" -> updates.newest()
         "update.install" -> updates.install()
         "widget.pin" -> Widgets.pin(app, data.getString("kind"))
