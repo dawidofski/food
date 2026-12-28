@@ -447,6 +447,8 @@ await check('a deleted entry is told as a change', async () => {
   await sleep(1500);
   await home();
   await until('the change', () => /history for other apps: entries, 1 new or changed/.test(logs()));
+  // Android freezes an app that is out of sight, and tells it what it missed once it is back in front.
+  sh(`am start -n app.statsreader/.ReaderActivity --es diary ${APP} --es ask '/supplements'`);
   await until('the other app hearing of it', () => /StatsReader: heard: entries/.test(logs()), 30);
   const s = await asks(`/entries?changedSince=${before.updatedAt}`);
   if (s.count !== 1 || s.rows[0].id !== 'b60' || s.rows[0].state !== 'deleted' || s.rows[0].label !== 'oats') throw new Error(JSON.stringify(s));

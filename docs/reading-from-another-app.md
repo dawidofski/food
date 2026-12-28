@@ -144,7 +144,7 @@ contentResolver.query(uri, null, null, null, null)?.use { c ->
 - A date or moment that cannot be read throws an `IllegalArgumentException`.
 - Moments are local time with the UTC offset, as in `2026-12-28T13:05:00.000+01:00`. Inside `/days`, the workouts and activities keep the times ending in `Z` that `/summary` has.
 - The copy is saved when I change something in Food Diary and when I leave it, and is answered while Food Diary is closed.
-- Each address calls `notifyChange` on itself, without `from` and `to`, when one of its rows changed. Observe the plain address.
+- Each address calls `notifyChange` on itself, without `from` and `to`, when one of its rows changed. Observe the plain address. Android may hold that back while this app is out of sight, so also ask for `changedSince` whenever this app is opened.
 
 ### /entries
 
