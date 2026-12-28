@@ -12,7 +12,7 @@ Food Diary hands its figures out through a read-only `ContentProvider`. There is
 
 - Package: `app.fooddiary` (version 1.21 or newer)
 - Permission: `app.fooddiary.permission.READ_STATS`. It is a runtime ("dangerous") permission.
-- Address: `content://app.fooddiary.stats/summary`
+- Address: `content://app.fooddiary.stats/summary` for the last 30 days. Section 6 has three more, for single entries and the whole history.
 - Answer: one row with one text column, `json`. No row means Food Diary has not been opened since it was installed or updated.
 - Read only. Insert, update and delete throw.
 
@@ -115,13 +115,118 @@ The figures above are made up. What each part means:
 - `scores` go from 0 to 100: `day` is the whole day, `food` how well I ate, `energy` how rested I am. Food Diary works them out itself; they are not a medical measure.
 - `rewards.weekStreak` counts weeks in a row; `goodDaysThisWeek` is for the week that is still going.
 
+## 6. The history: single entries, all days, supplements
+
+Three more addresses under the same permission, in Food Diary newer than 1.27. An older one refuses them with an `IllegalArgumentException`.
+
+| Address | One row for each |
+| --- | --- |
+| `content://app.fooddiary.stats/entries` | thing I logged, with its words |
+| `content://app.fooddiary.stats/days` | day, from the first one anything is known of up to today |
+| `content://app.fooddiary.stats/supplements` | supplement on a day I took it |
+
+All three take `from` and `to`, days written as `2026-12-28`, both included and both optional, as far back as I have data. Only `/entries` also takes `changedSince`. Rows come oldest day first.
+
+```kotlin
+val uri = Uri.parse("content://app.fooddiary.stats/entries").buildUpon()
+    .appendQueryParameter("from", "2026-12-01").appendQueryParameter("to", "2026-12-28").build()
+contentResolver.query(uri, null, null, null, null)?.use { c ->
+    val updatedAt = c.extras.getString("updatedAt")
+    while (c.moveToNext()) {
+        val row = JSONObject(c.getString(c.getColumnIndexOrThrow("json")))
+    }
+}
+```
+
+- Columns: `json`, `changedAt` (when Food Diary last changed that row for other apps) and `updatedAt`.
+- `updatedAt` is when Food Diary last compared the whole copy with my diary. It is the same in every row, and also in the cursor's extras together with `v`, so an answer with no rows still has it. It is null until Food Diary has been opened once after its update.
+- Every `json` carries `v`, now 1.
+- A date or moment that cannot be read throws an `IllegalArgumentException`.
+- Moments are local time with the UTC offset, as in `2026-12-28T13:05:00.000+01:00`. Inside `/days`, the workouts and activities keep the times ending in `Z` that `/summary` has.
+- The copy is saved when I change something in Food Diary and when I leave it, and is answered while Food Diary is closed.
+- Each address calls `notifyChange` on itself, without `from` and `to`, when one of its rows changed. Observe the plain address.
+
+### /entries
+
+```json
+{
+  "v": 1,
+  "id": "5b0c6b1e-2f43-4a0e-9d0e-0d5f5a1c7a11",
+  "date": "2026-12-27",
+  "loggedAt": "2026-12-27T22:41:10.120+01:00",
+  "eatenAt": "2026-12-27T21:30:00.000+01:00",
+  "timeUnknown": false,
+  "meal": "snack",
+  "label": "a beer and crisps",
+  "nutrients": { "energyKcal": 302, "carbG": 28.1, "fatG": 10.4, "sodiumMg": 180 },
+  "atLeast": ["sodiumMg"],
+  "flags": { "alcohol": true, "sweetDrink": false, "nova": 4 },
+  "tags": ["snack", "eating out"],
+  "tagsGuessed": ["snack"],
+  "waterMl": 330,
+  "alcoholG": 13,
+  "state": "live",
+  "replaces": "0f7a7d1c-6a55-4c1e-8c39-52a9b7f1c001"
+}
+```
+
+- `date`: the diary day it belongs to.
+- `loggedAt`: when I saved it. A correction keeps the first one. Missing when nobody noted it.
+- `eatenAt`: when I ate it: the moment of logging, unless I gave another time. Missing when I did not say, and in entries from before Food Diary had this.
+- `timeUnknown`: true when I added it to an earlier day without a time. Then there is no `eatenAt`; only `date` and `meal` say when.
+- `meal`: `breakfast`, `lunch`, `dinner`, `snack` or `other`.
+- `label`: what I typed or picked.
+- `nutrients` and `atLeast`: the keys of `/summary`.
+- `flags.alcohol` and `flags.sweetDrink`: false also when the food data did not say. `flags.nova` is the processing class, 1 to 4, and is missing when not known for all of the food in it; 4 is given as soon as one food is 4.
+- `tags`: any of `snack`, `sweet`, `delivery`, `eating out`, `home cooked`. Missing in older entries, which were never asked; an empty list means none.
+- `tagsGuessed`: those of `tags` that Food Diary guessed and I left alone.
+- `waterMl`: millilitres of everything I drank in it, coffee, juice, milk and beer included, not only water. One gram counts as one millilitre. Missing when Food Diary knows of no drink in it.
+- `alcoholG`: grams of alcohol, only when the label of a scanned drink gave its strength. With `flags.alcohol` true and no `alcoholG`, the amount is not known.
+- `state`: `live` counts. `revised` was replaced by the entry in `replacedBy`. `deleted` was deleted. **Add up only `live` ones.**
+- `replaces`: the entry this one took the place of. A corrected entry has a new `id`.
+
+**Only what changed.** `changedSince` takes a moment and gives the rows that were added, changed or deleted after it. Keep the `updatedAt` of your last answer and pass that, not your own clock:
+
+```kotlin
+builder.appendQueryParameter("changedSince", lastUpdatedAt)
+```
+
+Replace your row with the same `id`. A deleted entry keeps all its fields and stays for good. If I erase the whole diary or replace it with a backup, what vanished comes as only `{"v": 1, "id": "…", "state": "deleted"}`, in answers to `changedSince` whatever the `from` and `to`, for 90 days.
+
+### /days
+
+The objects of `days` in `/summary`, with `v` and sometimes `complete`:
+
+```json
+{ "v": 1, "date": "2026-12-26", "food": { "entries": 0 }, "health": { "steps": 6120 }, "workouts": [], "activities": [], "scores": {}, "complete": true }
+```
+
+- `complete` true: I said that I logged everything that day. With `entries` 0 it means I ate nothing. Missing: I did not say, so a day with no entries is a day I may not have logged.
+- Days end at the day Food Diary was last opened. A later day without a row had nothing logged up to `updatedAt`.
+- The scores and the estimated energy of a workout are worked out again with my present goals and weight, so an old day can change a little. Food Diary holds health figures only from when it was first connected, and up to 30 days before.
+
+### /supplements
+
+```json
+{ "v": 1, "id": "2026-12-27|a1", "date": "2026-12-27", "name": "Zinc", "units": 2, "unit": "tablet", "amounts": { "zincMg": 50 }, "loggedAt": "2026-12-27T08:02:11.000+01:00" }
+```
+
+- `units` is how many I took, each a `unit`. `amounts` is what was in all of them together, with the keys of `nutrients` and a few more such as `creatineG`.
+- `loggedAt` is when I ticked it off, which need not be when I took it. Missing in older ones.
+- One I untick disappears. There is no `changedSince` here: read the range again when the address reports a change.
+
+### Reading patterns from it
+
+- For the time of day use `eatenAt`. Without it, `loggedAt` is a fair stand-in for an entry where `timeUnknown` is false, because I mostly log as I eat. Leave the entries with `timeUnknown` true out of anything about the clock.
+- Before saying "nothing was logged for three days", look at `complete` and at `updatedAt`.
+
 ## Rules
 
 1. **A missing figure is not known. Never show it as 0**, and leave it out of averages. Any key inside `nutrients`, `health`, `scores`, a workout or an activity can be missing.
 2. **Compare `date` with today's date.** Food Diary only works its figures out while it is open. If `date` is earlier than today, show today's food as nothing logged yet, and do not show yesterday's figures as today's.
 3. **Steps, sleep and heart rate are as old as `healthReadAt`**, because Food Diary reads them when I open it. If this app needs steps that count along during the day, read those from Health Connect directly and use Food Diary for the food, targets, scores, workouts and history. Never add the two together.
 4. Ignore keys you do not know. If `v` is not 1, say that this app needs an update for Food Diary.
-5. These are health figures. Keep them on the phone: do not send them to a server, an analytics service or a log.
+5. These are health figures, and with `/entries` my own words. Keep them on the phone: do not send them to a server, an analytics service or a log.
 
 ## When it is done
 

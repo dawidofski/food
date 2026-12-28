@@ -195,7 +195,7 @@ export default function Diary({
   const health = measured?.key === dayKey ? measured : null;
 
   const targets = computeTargets(profile, now, reported?.kcal);
-  const intake = useDayIntake({ entries, dayKey, profile, targets, now, reloadToken });
+  const intake = useDayIntake({ entries, dayKey, profile, targets, now, reloadToken, ...(onChanged ? { onTaken: onChanged } : {}) });
 
   const opened = openId === null ? undefined : entries.find((e) => e.id === openId);
   if (opened) {

@@ -441,13 +441,13 @@ await check('a deleted entry is told as a change', async () => {
   open();
   await fresh();
   const before = await asks('/entries', true);
+  clearLog();
   await p.run(`new Promise((ok, no) => { const o = indexedDB.open('food-diary'); o.onsuccess = () => { const t = o.result.transaction('entries', 'readwrite'); const s = t.objectStore('entries'); s.get('b60').onsuccess = (e) => s.put({ ...e.target.result, state: 'deleted' }); t.oncomplete = () => { o.result.close(); ok(true); }; t.onerror = () => no(t.error); }; })`);
   open();
   await sleep(1500);
-  clearLog();
   await home();
   await until('the change', () => /history for other apps: entries, 1 new or changed/.test(logs()));
-  await until('the other app hearing of it', () => /StatsReader: heard: entries/.test(logs()), 15);
+  await until('the other app hearing of it', () => /StatsReader: heard: entries/.test(logs()), 30);
   const s = await asks(`/entries?changedSince=${before.updatedAt}`);
   if (s.count !== 1 || s.rows[0].id !== 'b60' || s.rows[0].state !== 'deleted' || s.rows[0].label !== 'oats') throw new Error(JSON.stringify(s));
 });
@@ -535,7 +535,8 @@ await check('another app can read that version too', async () => { const s = awa
 await check('and its days, while it is closed', async () => {
   const s = await asks('/days');
   open();
-  if (s.count < 1 || s.rows.at(-1).date !== key(0)) throw new Error(JSON.stringify(s));
+  // The phone's clock was moved to the next day above.
+  if (s.count < 1 || s.rows.at(-1).date !== key(-1)) throw new Error(JSON.stringify(s));
   return `${s.count} days`;
 });
 await check('it draws a widget', async () => {

@@ -39,7 +39,7 @@ export type DayIntakeState = {
 };
 
 /** Undefined while it is being read. */
-export function useDayIntake({ entries, dayKey, profile, targets, now, reloadToken = 0 }: { entries: DiaryEntry[]; dayKey: string; profile: Profile | null; targets: Targets; now: Date; reloadToken?: number }): DayIntakeState | 'unreadable' | undefined {
+export function useDayIntake({ entries, dayKey, profile, targets, now, reloadToken = 0, onTaken }: { entries: DiaryEntry[]; dayKey: string; profile: Profile | null; targets: Targets; now: Date; reloadToken?: number; /** After a dose was saved, so that other apps hear of it. */ onTaken?: () => void }): DayIntakeState | 'unreadable' | undefined {
   const [held, setHeld] = useState<{ key: string; mine: Supplement[]; doses: SupplementDose[]; before: SupplementDose[] } | null>(null);
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<'read' | 'save' | null>(null);
@@ -84,6 +84,7 @@ export function useDayIntake({ entries, dayKey, profile, targets, now, reloadTok
       try {
         setError(null);
         for (const [s, units] of rows) await setDose(dayKey, s, units);
+        onTaken?.();
       } catch {
         setError('save');
       }
