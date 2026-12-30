@@ -6,13 +6,13 @@ import { last7DayKeys, localDayKey, localDayRange } from '@/domain/dayBoundary';
 import type { ReportedExpenditure } from '@/domain/expenditure';
 import { isKnownValue } from '@/domain/nutrients';
 import { computeTargets, currentWeightKg } from '@/domain/targets';
-import { dayTotals, mealTotals, MEAL_GROUPS } from '@/domain/totals';
+import { dayTotals, mealTotals, MEAL_GROUPS, type MealGroup } from '@/domain/totals';
 import { scoreDay } from '@/domain/score';
 import { loadDayHealth, type DayHealth } from '@/state/dayHealth';
 import { loadRewards, type Rewards } from '@/state/rewards';
 import { requestPersistenceOnce } from '@/state/persistentStorage';
 import { defaultDeps, type FlowDeps } from '@/state/useEntryFlow';
-import type { Place } from '@/state/useEntryFlow';
+import type { Outcome, Place } from '@/state/useEntryFlow';
 import type { DiaryEntry } from '@/types/diary';
 import type { Profile } from '@/types/profile';
 import DayFigures from '@/ui/components/DayFigures';
@@ -22,6 +22,7 @@ import SleepCard from '@/ui/components/SleepCard';
 import ScoreLine from '@/ui/components/ScoreLine';
 import DayTiles from '@/ui/components/DayTiles';
 import DayWorkouts from '@/ui/components/DayWorkouts';
+import CopyMeal from '@/ui/components/CopyMeal';
 import MealSection from '@/ui/components/MealSection';
 import BuildPrompt from '@/ui/components/BuildPrompt';
 import UpdateApp from '@/ui/components/UpdateApp';
@@ -72,6 +73,7 @@ export default function Diary({
   onDayShown,
   onChanged,
   onAdd,
+  onCopied,
   onSupplements,
   onRewards,
   onHealthRead,
@@ -95,6 +97,8 @@ export default function Diary({
   onChanged?: () => void;
   /** Opens the log sheet for one meal of the day on screen. */
   onAdd?: (place: Place) => void;
+  /** Told what was copied to another day or meal, to say so and offer Undo. */
+  onCopied?: (outcome: Outcome) => void;
   /** Opens the page where supplements are added. */
   onSupplements?: () => void;
   /** Opens the page with the level and the badges. */
@@ -130,6 +134,8 @@ export default function Diary({
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
+  /** The meal whose copy panel is open. It belongs to one day, so moving to another closes it. */
+  const [copying, setCopying] = useState<{ group: MealGroup; dayKey: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
 
@@ -305,9 +311,18 @@ export default function Diary({
         // "Earlier" holds entries logged before slots existed; it is not a time of day, so it appears only when
         // it has something in it.
         if (g === 'earlier' && slot.entryCount === 0) return null;
+        const inIt = dayEntries.filter((e) => (g === 'earlier' ? mealTotals([e], dayKey).earlier.entryCount > 0 : e.meal === g));
+        const open = copying?.group === g && copying.dayKey === dayKey;
         return (
-          <MealSection key={g} group={g} totals={slot} {...(onAdd && g !== 'earlier' ? { onAdd: () => onAdd({ dayKey: dayKey === todayKey ? localDayKey(deps.now()) : dayKey, meal: g }) } : {})}>
-            <ul>{dayEntries.filter((e) => (g === 'earlier' ? mealTotals([e], dayKey).earlier.entryCount > 0 : e.meal === g)).map(row)}</ul>
+          <MealSection key={g} group={g} totals={slot} copying={open} onCopy={() => setCopying(open ? null : { group: g, dayKey })} {...(onAdd && g !== 'earlier' ? { onAdd: () => onAdd({ dayKey: dayKey === todayKey ? localDayKey(deps.now()) : dayKey, meal: g }) } : {})}>
+            {open && (
+              <CopyMeal
+                key={dayKey} entries={inIt} dayKey={dayKey} todayKey={todayKey} deps={deps} {...(g !== 'earlier' ? { meal: g } : {})}
+                onCopied={(o) => { onCopied?.(o); setReload((n) => n + 1); onChanged?.(); }}
+                onClose={() => setCopying(null)}
+              />
+            )}
+            <ul>{inIt.map(row)}</ul>
           </MealSection>
         );
       })}</div>}

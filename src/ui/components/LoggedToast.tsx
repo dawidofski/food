@@ -36,7 +36,7 @@ export default function LoggedToast({ outcome, todayKey, onUndone, onDone }: {
     undoLogged(logged).then(() => { setState('undone'); onUndone(); }, () => setState('failed'));
   };
   const where = logged
-    ? ` to ${logged.dayKey === todayKey ? '' : `${dayName(logged.dayKey, todayKey)}, `}${logged.meal ? MEAL_NAME[logged.meal].toLowerCase() : 'the diary'}`
+    ? ` to ${logged.dayKey === todayKey && !outcome.copied ? '' : `${dayName(logged.dayKey, todayKey)}, `}${logged.meal ? MEAL_NAME[logged.meal].toLowerCase() : 'the diary'}`
     : '';
 
   return (
@@ -48,7 +48,7 @@ export default function LoggedToast({ outcome, todayKey, onUndone, onDone }: {
           <>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold">{`Added${where}`}</p>
+                <p className="text-sm font-semibold">{`${outcome.copied ? 'Copied' : 'Added'}${where}`}</p>
                 <ul className="text-sm">
                   {outcome.lines.map((l, i) => (
                     <li key={`${l.name}-${i}`}>{l.weightUnknown ? `${l.name}, ${l.count ?? 1} portion${(l.count ?? 1) === 1 ? '' : 's'}` : `${l.name}, ${fmtGrams(l.grams)}`}{l.source === 'ai' && `${l.kcal === undefined ? '' : `, ${Math.round(l.kcal)} kcal`}, AI estimate`}</li>

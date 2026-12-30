@@ -59,6 +59,16 @@ export function tagsFor(guessed: readonly EntryTag[], chosen: TagChoice = {}): P
   return { tags, ...(mine.length > 0 ? { tagsGuessed: mine } : {}) };
 }
 
+/** The choices that give a copy of an entry, logged as `meal`, the tags the entry has. What was only guessed is guessed afresh. */
+export function sameTags(e: Pick<DiaryEntry, 'tags' | 'tagsGuessed' | 'meal'>, meal: MealSlot): TagChoice {
+  if (!e.tags) return {};
+  const out: TagChoice = {};
+  for (const t of ENTRY_TAGS) if (!e.tagsGuessed?.includes(t)) out[t] = e.tags.includes(t);
+  // Whether it is a snack goes with the meal, so the answer for another meal says nothing about this one.
+  if (meal !== e.meal) delete out.snack;
+  return out;
+}
+
 /** The entry with one tag put on or taken off by the person. */
 export function withTag<T extends Pick<DiaryEntry, 'tags' | 'tagsGuessed'>>(e: T, tag: EntryTag, on: boolean): T {
   const guessed = (e.tagsGuessed ?? []).filter((t) => t !== tag);

@@ -25,8 +25,10 @@ const chip = (on: boolean): string =>
 
 /** Which day, meal and time the next entry goes to. Starts at now, so it only needs touching when that is wrong. */
 export default function PlacePicker({
-  dayKey, meal, time, todayKey, now, onDay, onMeal, onTime,
+  id = 'entry', dayKey, meal, time, todayKey, now, onDay, onMeal, onTime,
 }: {
+  /** Starts the ids of its boxes. Two of these on one page need two. */
+  id?: string;
   dayKey: string;
   meal: MealSlot;
   /** The time eaten the person gave. Absent means now, or on an earlier day not known. */
@@ -42,7 +44,7 @@ export default function PlacePicker({
   const yesterday = shift(todayKey, -1);
   return (
     <div className="space-y-2">
-      <div role="group" aria-label="Which meal?" className="grid grid-cols-4 gap-1">
+      <div role="group" aria-label="Which meal?" className="grid grid-cols-[1.3fr_1fr_1fr_1fr] gap-1">
         {MEAL_SLOTS.map((m) => (
           <button key={m} type="button" aria-pressed={m === meal} onClick={() => onMeal(m)} className={`${chip(m === meal)} px-1`}>
             {MEAL_NAME[m]}
@@ -52,9 +54,9 @@ export default function PlacePicker({
       <div role="group" aria-label="Which day?" className="flex items-center gap-1">
         <button type="button" aria-pressed={dayKey === todayKey} onClick={() => onDay(todayKey)} className={chip(dayKey === todayKey)}>Today</button>
         <button type="button" aria-pressed={dayKey === yesterday} onClick={() => onDay(yesterday)} className={chip(dayKey === yesterday)}>Yesterday</button>
-        <label className="sr-only" htmlFor="entry-day">Another day</label>
+        <label className="sr-only" htmlFor={`${id}-day`}>Another day</label>
         <input
-          id="entry-day"
+          id={`${id}-day`}
           type="date"
           value={dayKey}
           max={todayKey}
@@ -66,9 +68,9 @@ export default function PlacePicker({
         <button type="button" aria-pressed={time === undefined} onClick={() => { setEarly(false); onTime(undefined); }} className={chip(time === undefined)}>
           {isToday ? 'Eaten now' : 'Time not known'}
         </button>
-        <label className="pl-2 text-sm" htmlFor="entry-eaten-at">{isToday ? 'or at' : 'or about'}</label>
+        <label className="pl-2 text-sm" htmlFor={`${id}-eaten-at`}>{isToday ? 'or at' : 'or about'}</label>
         <input
-          id="entry-eaten-at"
+          id={`${id}-eaten-at`}
           type="time"
           value={time ?? ''}
           onChange={(e) => {

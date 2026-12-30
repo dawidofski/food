@@ -116,7 +116,7 @@ export type Place = {
 };
 
 /** What was stored, enough to say where it went and to take it back. */
-export type Logged = { entryId: string; dayKey: string; meal?: MealSlot; portionsTaken: { batchId: string; n: number }[] };
+export type Logged = { entryId: string; dayKey: string; meal?: MealSlot; portionsTaken: { batchId: string; n: number }[]; /** Stored together with it, and taken back with it. */ also?: Logged[] };
 
 export type Outcome = {
   action: 'added' | 'cancelled';
@@ -124,12 +124,25 @@ export type Outcome = {
   failures: RuleFailure[];
   /** Absent for a revision and for a cancelled entry: there is nothing to undo. */
   logged?: Logged;
+  /** A meal copied from the diary, where another day may be on screen, so its message always names the day. */
+  copied?: true;
 };
 
 /** Takes back an entry that was just added: it stays in the history as deleted, and any batch portion returns. Rejects when it could not. */
 export async function undoLogged(logged: Logged): Promise<void> {
-  if ((await takeBackEntry(logged.entryId)) === 'missing') throw new Error('That entry could not be found.');
-  for (const p of logged.portionsTaken) await returnBatchPortions(p.batchId, p.n);
+  const was = await takeBackEntry(logged.entryId);
+  if (was === 'missing') throw new Error('That entry could not be found.');
+  // Only the first time, so trying again after a failure further on does not put the same portions back twice.
+  if (was === 'removed') for (const p of logged.portionsTaken) await returnBatchPortions(p.batchId, p.n);
+  for (const other of logged.also ?? []) await undoLogged(other);
+}
+
+/** The entries of a copied meal, as one outcome with one Undo. Undefined when there are none. */
+export function oneOutcome(all: readonly Outcome[]): Outcome | undefined {
+  if (all.length === 0) return undefined;
+  const [first, ...also] = all.flatMap((o) => (o.logged ? [o.logged] : []));
+  const failures = new Map(all.flatMap((o) => o.failures).map((f) => [f.ruleId + f.message, f]));
+  return { action: 'added', copied: true, lines: all.flatMap((o) => o.lines), failures: [...failures.values()], ...(first ? { logged: { ...first, ...(also.length > 0 ? { also } : {}) } } : {}) };
 }
 
 type Session = {

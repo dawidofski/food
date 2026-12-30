@@ -179,7 +179,7 @@ export default function App() {
         </p>
       )}
       <HealthLinkPrompt onStored={() => setBroughtIn((n) => n + 1)} />
-      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onHealthRead={() => setBroughtIn((n) => n + 1)} onDayShown={setDiaryDay} onChanged={() => setChanged((n) => n + 1)} onAdd={(at) => openLog('', at)} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
+      {tab === 'diary' && <Diary reloadToken={loggedAt} healthToken={broughtIn} onHealthRead={() => setBroughtIn((n) => n + 1)} onDayShown={setDiaryDay} onChanged={() => setChanged((n) => n + 1)} onAdd={(at) => openLog('', at)} onCopied={(outcome) => setSaved((was) => ({ outcome, n: (was?.n ?? 0) + 1 }))} onSupplements={() => { setFoodView('supplements'); setTab('food'); }} onRewards={() => setTab('trends')} />}
       {tab === 'trends' && <TrendsTab reloadToken={loggedAt + broughtIn} onConnect={() => { setSettingsView('connections'); setTab('settings'); }} onProfile={() => { setSettingsView('profile'); setTab('settings'); }} />}
       {tab === 'food' && <Food open={foodView} reloadToken={loggedAt} onLogPortion={(text) => openLog(text)} />}
       {tab === 'settings' && (

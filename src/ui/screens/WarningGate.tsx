@@ -77,7 +77,7 @@ const TARGET_RULES = new Set(['added-sugar-entry', 'added-sugar-daily', 'nutrien
 
 const btn = 'min-h-12 rounded-xl border border-slate-500 px-4 text-base';
 
-export default function WarningGate({ flow }: { flow: EntryFlow }) {
+export default function WarningGate({ flow, onStop }: { flow: EntryFlow; /** Given while a meal is copied: nothing was typed, so the last button stops the copying. */ onStop?: () => void }) {
   const asking = flow.stage === 'questions';
   return (
     <div className="fixed inset-0 z-10 flex items-end justify-center bg-black/40 dark:bg-black/60" data-testid="warning-gate">
@@ -131,10 +131,10 @@ export default function WarningGate({ flow }: { flow: EntryFlow }) {
                 </button>
               )}
               <button type="button" onClick={() => void flow.cancel()} className={btn}>
-                Cancel
+                {onStop ? 'Leave this one out' : 'Cancel'}
               </button>
-              <button type="button" onClick={flow.edit} className="min-h-11 text-sm underline">
-                Change what I typed
+              <button type="button" onClick={onStop ?? flow.edit} className="min-h-11 text-sm underline">
+                {onStop ? 'Stop copying' : 'Change what I typed'}
               </button>
             </div>
           </>

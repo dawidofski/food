@@ -56,12 +56,18 @@ export default function MealSection({
   group,
   totals,
   onAdd,
+  onCopy,
+  copying = false,
   children,
 }: {
   group: MealGroup;
   totals: DayTotals;
   /** Adds food to this meal on this day. Absent, and no button is drawn. */
   onAdd?: () => void;
+  /** Opens or closes the panel that copies this meal. Drawn only when there is something in it. */
+  onCopy?: () => void;
+  /** That panel is open. */
+  copying?: boolean;
   /** The slot's entry rows. */
   children: ReactNode;
 }) {
@@ -78,6 +84,14 @@ export default function MealSection({
           {!empty && subs.length > 0 && <p className="text-xs text-slate-600 dark:text-slate-400">{subs.join(', ')}</p>}
         </div>
         <span className={`shrink-0 text-sm tabular-nums ${empty ? 'text-slate-600 dark:text-slate-400' : 'font-semibold'}`}>{empty ? '—' : (energy ?? '')}</span>
+        {onCopy && !empty && (
+          <button type="button" onClick={onCopy} aria-expanded={copying} aria-label={`Copy ${GROUP_LABEL[group].toLowerCase()} to another day`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 dark:text-slate-400">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="9" y="9" width="11" height="11" rx="2.5" />
+              <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" />
+            </svg>
+          </button>
+        )}
         {onAdd && (
           <button type="button" onClick={onAdd} aria-label={`Add to ${GROUP_LABEL[group].toLowerCase()}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl leading-none dark:bg-slate-800">
             +
