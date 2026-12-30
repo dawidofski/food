@@ -128,12 +128,17 @@ export type Outcome = {
   copied?: true;
 };
 
+/** Portions already put back, so trying Undo again after a failure further on does not put them back twice. */
+const returned = new WeakSet<object>();
+
 /** Takes back an entry that was just added: it stays in the history as deleted, and any batch portion returns. Rejects when it could not. */
 export async function undoLogged(logged: Logged): Promise<void> {
-  const was = await takeBackEntry(logged.entryId);
-  if (was === 'missing') throw new Error('That entry could not be found.');
-  // Only the first time, so trying again after a failure further on does not put the same portions back twice.
-  if (was === 'removed') for (const p of logged.portionsTaken) await returnBatchPortions(p.batchId, p.n);
+  if ((await takeBackEntry(logged.entryId)) === 'missing') throw new Error('That entry could not be found.');
+  for (const p of logged.portionsTaken) {
+    if (returned.has(p)) continue;
+    await returnBatchPortions(p.batchId, p.n);
+    returned.add(p);
+  }
   for (const other of logged.also ?? []) await undoLogged(other);
 }
 

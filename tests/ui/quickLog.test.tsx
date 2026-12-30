@@ -221,6 +221,20 @@ describe('undo and log again', () => {
     expect((await getBatch('b1'))!.portionsRemaining).toBe(4);
   });
 
+  test('undo tried again after a failure further on puts the portions back once', async () => {
+    await putBatch({
+      id: 'b1', name: 'Stew', ingredients: [], portionCount: 4, nutrientsPerPortion: { energyKcal: 300 }, coverage: { energyKcal: 'known' as const },
+      classification: flags, portionsRemaining: 1, cookedAt: NOW.toISOString(),
+    });
+    await addEntry(entry(16, 'lunch', [ref('Ham', 40)], { id: 'one' }));
+    const copied = { entryId: 'one', dayKey: '2026-12-16', portionsTaken: [{ batchId: 'b1', n: 1 }], also: [{ entryId: 'two', dayKey: '2026-12-16', portionsTaken: [] }] };
+    await expect(undoLogged(copied)).rejects.toThrow();
+    await addEntry(entry(16, 'lunch', [ref('Ham', 40)], { id: 'two' }));
+    await undoLogged(copied);
+    expect((await getBatch('b1'))!.portionsRemaining).toBe(2);
+    expect((await allEntriesIncludingTombstones()).map((e) => e.state)).toEqual(['deleted', 'deleted']);
+  });
+
   test('log again takes the foods, not the words, so a name with commas stays one food', async () => {
     await addEntry(entry(16, 'breakfast', [ref('Bread, white, toasted', 54)], { rawText: '54 g Pan de molde, blanco + integral and more' }));
     render(<Log deps={deps} />);
