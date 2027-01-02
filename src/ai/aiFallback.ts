@@ -1,5 +1,7 @@
 import type { AiFailure, InterpretOptions } from '@/ai/deepseek';
 import type { AiEstimate, AiIngredient } from '@/ai/schemas';
+import type { OffProduct } from '@/types/food';
+import type { NutrientSet } from '@/types/nutrients';
 
 /** What the app needs from the AI path, injectable so tests never touch the network or localStorage. */
 export type AiDeps = {
@@ -8,6 +10,8 @@ export type AiDeps = {
   isOnline: () => boolean;
   /** Optional: works out foods the database does not have. Absent means the app never offers it. */
   estimate?: (eaten: string, opts: InterpretOptions) => Promise<AiEstimate[]>;
+  /** Optional: estimates the figures a scanned product lacks. Absent means they stay unknown. */
+  estimateMissing?: (product: OffProduct, opts: InterpretOptions) => Promise<NutrientSet[]>;
   /** Optional: reads a written recipe into ingredient lines. Absent means the app simply never offers it. */
   readIngredientList?: (text: string, opts: InterpretOptions) => Promise<AiIngredient[]>;
 };

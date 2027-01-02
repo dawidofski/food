@@ -9,6 +9,8 @@ export interface DatasetFood {
   classification: ClassificationFlags;
   allergens: string[];
   fped?: { vegCupEq: number; fruitCupEq: number; wholeGrainOzEq: number };
+  /** A scanned product with some figures estimated by DeepSeek, because Open Food Facts does not have them. */
+  estimated?: true;
 }
 
 /**
@@ -25,6 +27,11 @@ export type OffProduct = {
   brand?: string;
   /** Per 100 g, or per 100 ml — see `perMlNotPerGram`. An absent key is unknown, never zero. */
   per100g: NutrientSet;
+  /**
+   * DeepSeek's estimate of what Open Food Facts does not have, on the same basis, kept apart so neither can pass for the
+   * other. Absent = not asked yet; empty = asked, and nothing usable came back.
+   */
+  estimated?: NutrientSet;
   classification: ClassificationFlags;
   /** Allergen tags with their language prefix stripped, traces folded in. An empty list is not an all-clear. */
   allergens: string[];

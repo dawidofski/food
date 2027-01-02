@@ -1,8 +1,9 @@
 /**
  * What the optional model is allowed to say, and the only shapes the app will accept back.
  *
- * The model never makes a health claim, and only `estimateOperation` may give nutrition of its own: the owner asked for a
- * food the database does not have to be logged at once, on DeepSeek's estimate, and it is marked as one wherever it shows.
+ * The model never makes a health claim, and only `estimateOperation` and `missingOperation` may give nutrition of their own:
+ * the owner asked for a food the database does not have, and for what a scanned product's record lacks, to be filled in on
+ * DeepSeek's estimate. Both are marked as an estimate wherever they show.
  * Each validator builds a NEW object out of named, checked fields, so no other property of a response can ride along.
  *
  * Every response is hostile input. The person's own text never enters a system prompt; it travels as a JSON
@@ -202,6 +203,62 @@ export const estimateOperation: AiOperation<AiEstimate> = {
     return out;
   },
 };
+
+/**
+ * The figures a scanned product's record lacks. Only the wanted ones are read from the answer, so nothing it says can touch a
+ * known figure, and one that cannot be true beside the known ones is left unknown.
+ */
+export function missingOperation(known: NutrientSet, wanted: readonly NutrientKey[], alcohol: boolean): AiOperation<NutrientSet> {
+  return {
+    systemPrompt: [
+      'You complete the nutrition table of one packaged food or drink for a personal food diary.',
+      'The user message is a JSON object: {"product": string, "brand": string, "per": "100 g" or "100 ml", "known": {...}, "wanted": [...]}. The product name may be in any language, often Spanish.',
+      INJECTION_NOTE,
+      '"known" was copied from the packet. Use it to tell which food this is, and keep your figures consistent with it.',
+      'Give your best estimate, on the basis in "per" and for the product as sold, of EVERY key in "wanted", the way a food composition table lists it for this food.',
+      'The end of each key is its unit: Kcal is kilocalories, G grams, Mg milligrams, Ug micrograms. sodiumMg is sodium, not salt. vitaminAUg is retinol activity equivalents.',
+      'carbG is as on a European label: without fibre. fibreG is the fibre, which comes on top of it.',
+      'Count added vitamins or minerals only when the product name says they are added.',
+      'Write 0 only where the food really has none. Leave a key out when no reasonable estimate can be made, and when it cannot be told what food this is, return {"per100":{}}.',
+      'Give no health advice and no other field.',
+      'Reply with JSON only, in exactly this form: {"per100":{"fibreG":34,"calciumMg":630}}',
+    ].join('\n'),
+    validate: (raw) => {
+      const src = isRecord(raw) && isRecord(raw.per100) ? raw.per100 : {};
+      const out: NutrientSet = {};
+      for (const k of wanted) {
+        const v = src[k];
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= ESTIMATE_MAX[k]) out[k] = v;
+      }
+      const all = (k: NutrientKey): number | undefined => known[k] ?? out[k];
+      // A part cannot be more than the whole. The part is then unknown, or the whole when the part came from the packet.
+      const part = (k: NutrientKey, whole: NutrientKey): void => {
+        const a = all(k);
+        const b = all(whole);
+        if (a === undefined || b === undefined || a <= b + 0.5) return;
+        if (out[k] !== undefined) delete out[k];
+        else delete out[whole];
+      };
+      part('sugarsG', 'carbG');
+      part('addedSugarsG', 'sugarsG');
+      part('addedSugarsG', 'carbG');
+      part('satFatG', 'fatG');
+      part('transFatG', 'fatG');
+      part('alaG', 'fatG');
+      const [e, p, c, f] = [all('energyKcal'), all('proteinG'), all('carbG'), all('fatG')];
+      if (e !== undefined && p !== undefined && c !== undefined && f !== undefined) {
+        const macros = 4 * c + 4 * p + 9 * f;
+        if (p + c + f > 105 || (!alcohol && e > macros * 1.5 + 20 + 2 * (all('fibreG') ?? 0)) || e < macros * 0.5 - 20) {
+          for (const k of ['energyKcal', 'proteinG', 'carbG', 'fatG'] as const) delete out[k];
+        }
+      }
+      // Fibre is counted in the carbohydrate by some records and beside it by others, so it must fit in one of the two.
+      const room = Math.max(all('carbG') ?? 100, 100 - (all('proteinG') ?? 0) - (all('fatG') ?? 0) - (all('carbG') ?? 0));
+      if ((out.fibreG ?? 0) > room + 2) delete out.fibreG;
+      return [out];
+    },
+  };
+}
 
 /**
  * A pasted or typed ingredient list, turned into lines a batch can be built from.

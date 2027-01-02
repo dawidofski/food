@@ -1,10 +1,13 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { addEntry, allBatches, entriesBetween, eraseEverything, getProfile, putProfile } from '@/data/db';
+import { addEntry, allBatches, entriesBetween, eraseEverything, getOffProduct, getProfile, putProfile } from '@/data/db';
 import { exportAll, importAll } from '@/data/exportImport';
 import { findScannedProduct, offLookup, refreshOffFoods, withOpenFoodFacts } from '@/data/offCache';
-import { batchHasScannedIngredient, buildBatch, rebuildBatch, refreshBatches, withBatches } from '@/domain/batches';
+import type { AiDeps } from '@/ai/aiFallback';
+import { completeBatches, fillMissing } from '@/state/scannedFigures';
+import type { NutrientSet } from '@/types/nutrients';
+import { batchHasScannedIngredient, batchLookup, buildBatch, rebuildBatch, refreshBatches, saveBatch, withBatches } from '@/domain/batches';
 import { combineLookups } from '@/domain/foodLookup';
 import { catalogue } from '@/rules/catalogue';
 import type { FlowDeps } from '@/state/useEntryFlow';
@@ -196,5 +199,56 @@ describe('a batch with a product added by its barcode', () => {
     await act(async () => { fireEvent.click(within(gate).getByRole('button', { name: /^add/i })); });
     const day = 864e5;
     await waitFor(async () => expect((await entriesBetween(new Date(Date.now() - day).toISOString(), new Date(Date.now() + day).toISOString()))[0]?.items[0]?.scanned).toBe(true));
+  });
+});
+
+describe('what Open Food Facts does not have for a product in a batch', () => {
+  const ai = (answer: () => Promise<NutrientSet[]>): AiDeps => ({ isEnabled: () => true, getKey: () => 'test-key', isOnline: () => true, estimateMissing: answer });
+  const filling = (answer: () => Promise<NutrientSet[]>): ScanDeps => ({ ...scan, fill: (p, onFailure) => fillMissing(p, onFailure, ai(answer)) });
+
+  test('is filled in, also when it was added before the answer came', async () => {
+    let answer: (v: NutrientSet[]) => void = () => undefined;
+    render(<BatchBuilder deps={deps} scan={filling(() => new Promise((r) => { answer = r; }))} />);
+    await press('Cook a batch');
+    fill('Name', 'Glazed chicken');
+    await addCola('500');
+    await press('Go on without them');
+    await press('Work out the portions');
+    await act(async () => { answer([{ caffeineMg: 10 }]); });
+    expect(await screen.findByTestId('batch-filled-in')).toHaveTextContent(NAME);
+    expect(screen.queryByTestId('batch-estimates')).not.toBeInTheDocument();
+    await press('Save batch');
+    await waitFor(async () => expect(await allBatches()).toHaveLength(1));
+    const [b] = await allBatches();
+    expect(b!.nutrientsPerPortion.caffeineMg).toBe(12.5);
+    expect(b!.coverage.caffeineMg).toBe('known');
+    expect(await screen.findByTestId('ai-estimate')).toHaveTextContent('Partly an AI estimate');
+  });
+
+  test('completes a batch already in the fridge, and leaves its known figures and portions alone', async () => {
+    await findScannedProduct(COLA, { deps: { fetchImpl: reply as unknown as typeof fetch } });
+    const product = { barcode: COLA, name: NAME, grams: 500 };
+    const { batch } = buildBatch({ name: 'Cola jelly', ingredientLines: [], products: [product], portionCount: 4 }, deps.lookup);
+    // Corrected by hand, and one portion eaten.
+    const was = { ...batch, portionsRemaining: 3, nutrientsPerPortion: { ...batch.nutrientsPerPortion, proteinG: 99 }, coverage: { ...batch.coverage, proteinG: 'known' as const } };
+    await saveBatch(was);
+    expect(await completeBatches(deps.lookup, deps.loadData)).toBe(0);
+    await fillMissing((await getOffProduct(COLA))!, undefined, ai(async () => [{ caffeineMg: 10 }]));
+    expect(await completeBatches(deps.lookup, deps.loadData)).toBe(1);
+    const [b] = await allBatches();
+    expect(b).toMatchObject({ portionsRemaining: 3, nutrientsPerPortion: { caffeineMg: 12.5, proteinG: 99, energyKcal: was.nutrientsPerPortion.energyKcal } });
+    expect(batchLookup.get('batch', b!.id)!.per100g.caffeineMg).toBeGreaterThan(0);
+    expect(await completeBatches(deps.lookup, deps.loadData)).toBe(0);
+  });
+
+  test('a figure another ingredient lacks stays as it was', async () => {
+    await findScannedProduct(COLA, { deps: { fetchImpl: reply as unknown as typeof fetch } });
+    const { batch } = buildBatch({ name: 'Glazed', ingredientLines: ['200 g chicken breast'], products: [{ barcode: COLA, name: NAME, grams: 500 }], portionCount: 4 }, deps.lookup);
+    await saveBatch(batch);
+    await fillMissing((await getOffProduct(COLA))!, undefined, ai(async () => [{ caffeineMg: 10 }]));
+    await completeBatches(deps.lookup, deps.loadData);
+    const [b] = await allBatches();
+    expect(b!.coverage.caffeineMg).not.toBe('known');
+    expect(b!.nutrientsPerPortion.energyKcal).toBe(batch.nutrientsPerPortion.energyKcal);
   });
 });

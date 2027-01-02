@@ -437,6 +437,7 @@ export async function returnBatchPortions(id: string, n: number): Promise<void> 
  */
 export async function putOffProduct(p: OffProduct): Promise<void> {
   assertFiniteValues('per100g', p.per100g);
+  if (p.estimated !== undefined) assertFiniteValues('estimated', p.estimated);
   if (p.servingGrams !== undefined) assertFiniteNumber('servingGrams', p.servingGrams);
   await (await db()).put('offProducts', p);
 }

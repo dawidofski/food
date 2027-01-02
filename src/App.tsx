@@ -11,6 +11,7 @@ import Food, { type FoodView } from '@/ui/screens/Food';
 import Settings from '@/ui/screens/Settings';
 import { localDayKey } from '@/domain/dayBoundary';
 import { syncHevyIfDue } from '@/state/hevySync';
+import { fillScannedIfDue } from '@/state/scannedFigures';
 import type { Outcome, Place } from '@/state/useEntryFlow';
 import HealthLinkPrompt from '@/ui/components/HealthLinkPrompt';
 import LogOverlay from '@/ui/components/LogOverlay';
@@ -124,7 +125,9 @@ export default function App() {
   useEffect(() => {
     if (setup !== 'done') return;
     const look = () => {
-      if (document.visibilityState === 'visible') void syncHevyIfDue().then((did) => { if (did) setBroughtIn((n) => n + 1); });
+      if (document.visibilityState !== 'visible') return;
+      void syncHevyIfDue().then((did) => { if (did) setBroughtIn((n) => n + 1); });
+      void fillScannedIfDue();
     };
     look();
     document.addEventListener('visibilitychange', look);

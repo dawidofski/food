@@ -221,6 +221,27 @@ export function rebuildBatch(b: Batch, changes: BatchChanges, lookup: FoodLookup
   return { batch, needsHelp: c.needsHelp, cookedWeightNotes: c.cookedWeightNotes };
 }
 
+/**
+ * A batch cooked before the gaps of a scanned product in it were filled in. A figure that was not known for every ingredient
+ * is worked out when it now is; one that was known, or corrected by hand, is not touched. Undefined when nothing was filled in.
+ */
+export function completeBatch(b: Batch, lookup: FoodLookup): Batch | undefined {
+  const isNew = (r: FoodRef): boolean => r.source === 'off' && !r.estimated && lookup.get('off', r.foodId)?.estimated === true;
+  if (!b.ingredients.some((i) => i.refs.some(isNew))) return undefined;
+  const ingredients = b.ingredients.map((i) => ({ ...i, refs: i.refs.map((r) => (isNew(r) ? { ...r, estimated: true } : r)) }));
+  const next: Batch = { ...b, ingredients, nutrientsPerPortion: { ...b.nutrientsPerPortion }, coverage: { ...b.coverage } };
+  if (ingredients.some((i) => i.refs.length === 0)) return next;
+  const foods = ingredients.flatMap((i) => i.refs.map((r) => ({ grams: r.grams, food: lookup.get(r.source, r.foodId) })));
+  for (const key of NUTRIENT_KEYS) {
+    if (b.coverage[key] === 'known') continue;
+    const parts = foods.map(({ food, grams }) => { const v = food?.per100g[key]; return isKnownValue(v) ? (v * grams) / 100 : undefined; });
+    if (!parts.every(isKnownValue)) continue;
+    next.nutrientsPerPortion[key] = parts.reduce((a, v) => a + v, 0) / b.portionCount;
+    next.coverage[key] = 'known';
+  }
+  return next;
+}
+
 /** Grams one portion weighs, from the cooked weight; the nominal figure when it was not given. */
 export function portionGrams(b: Batch): number {
   return b.totalCookedGrams !== undefined ? b.totalCookedGrams / b.portionCount : NOMINAL_PORTION_GRAMS;
@@ -259,15 +280,18 @@ export function batchToDatasetShape(b: Batch): DatasetFood {
   };
 }
 
-let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string>; estimated: Set<string>; empty: Set<string> } = {
-  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(), estimated: new Set(), empty: new Set(),
+let cache: { foods: Map<string, DatasetFood>; index: SearchIndex; weighed: Set<string>; custom: Set<string>; scanned: Set<string>; estimated: Set<string>; guessed: Set<string>; empty: Set<string> } = {
+  foods: new Map(), index: buildSearchIndex([]), weighed: new Set(), custom: new Set(), scanned: new Set(), estimated: new Set(), guessed: new Set(), empty: new Set(),
 };
 
 /** True when part of the figures was read from Open Food Facts. */
 export const hasScanned = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'off'));
 
 /** True when part of the figures is DeepSeek's estimate. */
-export const hasEstimated = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'ai'));
+export const hasEstimated = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'ai' || r.estimated));
+
+/** True when DeepSeek worked out a whole food in it, its allergens included. */
+const hasGuessedFood = (b: Batch): boolean => b.ingredients.some((i) => i.refs.some((r) => r.source === 'ai'));
 
 /** True when a product went in by its barcode, found again or not: the allergen list is then never the whole story. */
 const hasProduct = (b: Batch): boolean => hasScanned(b) || b.ingredients.some((i) => i.product !== undefined);
@@ -281,6 +305,7 @@ function install(list: Batch[]): void {
     custom: new Set(list.filter((b) => b.selfReported).map((b) => b.id)),
     scanned: new Set(list.filter(hasProduct).map((b) => b.id)),
     estimated: new Set(list.filter(hasEstimated).map((b) => b.id)),
+    guessed: new Set(list.filter(hasGuessedFood).map((b) => b.id)),
     empty: new Set(list.filter((b) => b.portionsRemaining <= 0).map((b) => b.id)),
   };
 }
@@ -292,6 +317,8 @@ export const batchIsEmpty = (id: string): boolean => cache.empty.has(id);
 export const batchHasCustomIngredient = (id: string): boolean => cache.custom.has(id);
 export const batchHasScannedIngredient = (id: string): boolean => cache.scanned.has(id);
 export const batchHasEstimatedIngredient = (id: string): boolean => cache.estimated.has(id);
+/** Its allergen list is partly DeepSeek's guess, which filling in the figures of a scanned product does not make it. */
+export const batchHasGuessedFood = (id: string): boolean => cache.guessed.has(id);
 
 export async function deleteBatch(id: string): Promise<void> {
   await removeBatch(id);

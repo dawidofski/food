@@ -250,9 +250,12 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
       // After a restored backup the product itself is not on this phone yet, only its barcode. Asked for again, once.
       let why: string | null = null;
       for (const p of body.products ?? []) {
-        if (deps.lookup.get('off', p.barcode)) continue;
+        const have = deps.lookup.get('off', p.barcode);
+        // One with gaps DeepSeek has not filled in yet is taken from this phone and waited for, or the batch would keep the gaps.
+        if (have && (have.estimated || !scan.fill)) continue;
         const r = await scan.find(p.barcode).catch(() => undefined);
-        if (r?.kind !== 'found') why = r?.kind === 'not-found' || r?.kind === 'unusable' ? 'gone' : 'offline';
+        if (r?.kind === 'found') await scan.fill?.(r.product);
+        else if (!have) why = r?.kind === 'not-found' || r?.kind === 'unusable' ? 'gone' : 'offline';
       }
       if (at === edits.current) {
         setLookup(why);
@@ -287,6 +290,7 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
   }
 
   const b = result?.batch;
+  const filledProducts = b?.ingredients.filter((i) => i.refs.some((r) => r.source === 'off' && r.estimated)) ?? [];
   const missing = result?.needsHelp ?? [];
   const resolvedCount = b ? b.ingredients.filter((i) => i.refs.length > 0).length : 0;
 
@@ -386,7 +390,12 @@ function BatchForm({ deps, scan, batch, onSaved, onCancel }: { deps: BatchDeps; 
             <CoverageNote key={k} nutrient={k} coverage="partial" />
           ))}
 
-          {hasEstimated(b) && (
+          {filledProducts.length > 0 && (
+            <p data-testid="batch-filled-in" className="text-sm">
+              {`Open Food Facts does not have every figure for ${filledProducts.map((i) => i.product?.name ?? i.text).join(', ')}. DeepSeek estimated what was missing.`}
+            </p>
+          )}
+          {b.ingredients.some((i) => i.refs.some((r) => r.source === 'ai')) && (
             <div data-testid="batch-estimates" className="text-sm">
               <p>DeepSeek worked these out, because the database does not have them. Their figures are an estimate:</p>
               <ul className="list-disc pl-5">

@@ -26,7 +26,7 @@ export type FoodRef = {
   selfReported?: boolean;
   /** Snapshotted at commit for batch portions with a product in them that was read from Open Food Facts. */
   scanned?: boolean;
-  /** Snapshotted at commit for batch portions with a food in them that DeepSeek estimated. */
+  /** Some of the figures are DeepSeek's: a scanned product it filled the gaps of, or a batch portion with such a food or one it estimated. */
   estimated?: boolean;
 };
 

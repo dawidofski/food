@@ -2,7 +2,7 @@ import { useHoldUpdates } from '@/state/updates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addEntry, allSavedMeals, countActiveEntries, decrementBatchPortion, deleteEntry, deleteSavedMeal, entriesBetween, getProfile, putSavedMeal, reviseEntry } from '@/data/db';
 import { returnBatchPortions, takeBackEntry } from '@/data/db';
-import { batchHasCustomIngredient, batchHasEstimatedIngredient, batchHasScannedIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
+import { batchHasCustomIngredient, batchHasEstimatedIngredient, batchHasGuessedFood, batchHasScannedIngredient, batchWeightKnown, portionsFor, refreshBatches, withBatches } from '@/domain/batches';
 import { datasetLookup } from '@/data/datasetLookup';
 import { NO_FLAGS, refreshCustomFoods, sourceNow, withCustomFoods } from '@/domain/customFoods';
 import { datasetState, loadFoods } from '@/data/foodRepository';
@@ -51,7 +51,7 @@ export type ResolvedLine = {
   selfReported?: boolean;
   /** A batch with a scanned product in it: part of its figures came from Open Food Facts. */
   scanned?: boolean;
-  /** A batch with a food in it that DeepSeek estimated. */
+  /** Some of the figures are DeepSeek's: a scanned product with gaps filled in, or a batch with such a food or one it estimated. */
   estimated?: boolean;
   /** For a food DeepSeek estimated: the energy it came to, which is the quickest thing to judge a guess by. */
   kcal?: number;
@@ -303,7 +303,7 @@ function describeLines(items: ParsedItem[], res: Resolution, lookup: FoodLookup)
       ...(unweighed ? { weightUnknown: true } : {}),
       ...(ref.source === 'batch' && batchHasCustomIngredient(ref.foodId) ? { selfReported: true } : {}),
       ...(ref.source === 'batch' && batchHasScannedIngredient(ref.foodId) ? { scanned: true } : {}),
-      ...(ref.source === 'batch' && batchHasEstimatedIngredient(ref.foodId) ? { estimated: true } : {}),
+      ...(ref.estimated || (ref.source === 'batch' && batchHasEstimatedIngredient(ref.foodId)) ? { estimated: true } : {}),
       ...(ref.source === 'ai' && food?.per100g.energyKcal !== undefined ? { kcal: (food.per100g.energyKcal * ref.grams) / 100 } : {}),
       ...(off ? { offFetchedAt: off.fetchedAt } : {}),
       ...(off?.lastModified !== undefined ? { offLastModified: off.lastModified } : {}),
@@ -319,7 +319,7 @@ function identities(refs: FoodRef[], lookup: FoodLookup): FoodIdentity[] {
   const out: FoodIdentity[] = [];
   for (const r of refs) {
     const f = lookup.get(r.source, r.foodId);
-    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source, ...(r.source === 'batch' && batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}), ...(r.source === 'ai' || (r.source === 'batch' && batchHasEstimatedIngredient(r.foodId)) ? { estimated: true } : {}) });
+    if (f) out.push({ name: f.name, allergens: [...f.allergens], source: r.source, ...(r.source === 'batch' && batchHasScannedIngredient(r.foodId) ? { scanned: true } : {}), ...(r.source === 'ai' || (r.source === 'batch' && batchHasGuessedFood(r.foodId)) ? { estimated: true } : {}) });
   }
   return out;
 }

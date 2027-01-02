@@ -15,11 +15,16 @@ import {
 import { findScannedProduct, type FindResult } from '@/data/offCache';
 import { barcodeProblem, normaliseBarcode } from '@/domain/barcode';
 import { isKnownValue } from '@/domain/nutrients';
-import { offProductToDatasetShape } from '@/domain/openFoodFacts';
+import { filledIn, missingFigures, offProductToDatasetShape, otherGaps } from '@/domain/openFoodFacts';
+import type { NoEstimate } from '@/state/estimate';
+import { fillMissing } from '@/state/scannedFigures';
 import type { DatasetFood, OffProduct } from '@/types/food';
-import type { NutrientKey } from '@/types/nutrients';
+import { isAiEnabled } from '@/state/aiSettings';
+import { NUTRIENT_KEYS, type NutrientKey } from '@/types/nutrients';
 import { NUTRIENT_LABEL } from '@/ui/components/CoverageNote';
+import EstimateBadge from '@/ui/components/EstimateBadge';
 import { fmtAmount } from '@/ui/components/NutrientBar';
+import { noEstimateText } from '@/ui/estimateText';
 import { fmtDay, fmtGrams } from '@/ui/format';
 
 /**
@@ -44,6 +49,8 @@ export type ScanDeps = {
   stopCamera: (stream: MediaStream | null | undefined) => void;
   /** The barcode in a photo, or undefined when there is none in it. */
   readPhoto?: (photo: Blob) => Promise<string | undefined>;
+  /** Estimates what Open Food Facts does not have. Null when there is nothing to ask. */
+  fill?: (product: OffProduct, onFailure?: (why: NoEstimate) => void) => Promise<OffProduct | undefined> | null;
 };
 
 export const defaultScanDeps: ScanDeps = {
@@ -53,10 +60,20 @@ export const defaultScanDeps: ScanDeps = {
   getDetector: realGetDetector,
   stopCamera: realStopCamera,
   readPhoto: realReadPhoto,
+  fill: (product, onFailure) => fillMissing(product, onFailure),
 };
 
 /** The nutrients this app reads from Open Food Facts, in the order the review lists them. */
 const SHOWN: NutrientKey[] = ['energyKcal', 'proteinG', 'fatG', 'satFatG', 'carbG', 'sugarsG', 'fibreG', 'sodiumMg'];
+/** Of the estimated ones, those shown without opening the rest. */
+const MAIN: NutrientKey[] = [...SHOWN, 'addedSugarsG'];
+
+/** Where the words for a typed food do not fit a product. */
+const NOT_FILLED: Partial<Record<NoEstimate, string>> = {
+  nothing: 'DeepSeek was asked, but gave nothing usable for this product.',
+  offline: 'DeepSeek could not be reached. The app tries again later by itself.',
+  timeout: 'DeepSeek took too long to answer. The app tries again later by itself.',
+};
 
 /**
  * The per-100 figures are shown EXACTLY as Open Food Facts carries them, to two decimals, not rounded to whole
@@ -117,6 +134,11 @@ export default function ScanBarcode({
   const [offerManual, setOfferManual] = useState(false);
   const [product, setProduct] = useState<OffProduct | null>(null);
   const [fromCache, setFromCache] = useState(false);
+  /** What is missing is being estimated. */
+  const [filling, setFilling] = useState(false);
+  const [noFill, setNoFill] = useState<NoEstimate | null>(null);
+  /** It was confirmed while the estimate was still on its way: it goes on as soon as that is here. */
+  const [waiting, setWaiting] = useState<'log' | 'more' | null>(null);
   const [grams, setGrams] = useState('100');
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
@@ -160,6 +182,9 @@ export default function ScanBarcode({
   const lookUp = useCallback(
     async (barcode: string, refetch = false) => {
       const my = ++seq.current;
+      setFilling(false);
+      setNoFill(null);
+      setWaiting(null);
       setError(null);
       setOfferManual(false);
       setStage('looking');
@@ -184,6 +209,15 @@ export default function ScanBarcode({
         // How much goes in a pot has nothing to do with one serving, so nothing is filled in for it.
         setGrams(forBatch ? '' : String(result.product.servingGrams ?? 100));
         setStage('review');
+        const asked = deps.fill?.(result.product, (why) => { if (my === seq.current) setNoFill(why); });
+        if (asked) {
+          setFilling(true);
+          void asked.catch(() => undefined).then((filled) => {
+            if (my !== seq.current) return;
+            if (filled) setProduct(filled);
+            setFilling(false);
+          });
+        }
         return;
       }
       setStage('entering');
@@ -330,6 +364,9 @@ export default function ScanBarcode({
 
   /** Back to scanning, for the next packet. */
   const scanOn = () => {
+    seq.current += 1;
+    setFilling(false);
+    setWaiting(null);
     if (product) justSeen.current = { code: product.barcode, until: Date.now() + 2 * GONE_AFTER_MS };
     setProduct(null);
     setTyped('');
@@ -344,8 +381,12 @@ export default function ScanBarcode({
     const g = Number(grams.replace(',', '.'));
     if (!Number.isFinite(g) || g <= 0 || g > 5000) {
       setError(`Say how much of it ${forBatch ? 'goes in' : 'you are eating'}, in grams: more than 0 and at most 5000.`);
+      setWaiting(null);
       return;
     }
+    setError(null);
+    // The first press waits for the missing figures; a second one goes on without them.
+    if (filling && waiting === null) { setWaiting(more ? 'more' : 'log'); return; }
     stopEverything();
     const food = offProductToDatasetShape(product);
     if (more && onAddMore) {
@@ -356,6 +397,12 @@ export default function ScanBarcode({
     }
     onLog(food, g, `${g} g ${product.name}`);
   };
+
+  const confirmRef = useRef(confirm);
+  confirmRef.current = confirm;
+  useEffect(() => {
+    if (!filling && waiting !== null) { setWaiting(null); confirmRef.current(waiting === 'more'); }
+  }, [filling, waiting]);
 
   const cancel = () => {
     stopEverything();
@@ -466,7 +513,7 @@ export default function ScanBarcode({
           )}
           <p className="text-xs text-slate-600 dark:text-slate-400">
             A lookup sends the barcode to Open Food Facts and nothing else: no diary, no profile, no totals and
-            nothing that identifies you.
+            nothing that identifies you.{deps.fill && !onProduct && isAiEnabled() && ' The name, brand and figures that come back are then sent to DeepSeek, which estimates the missing ones.'}
           </p>
         </>
       )}
@@ -479,9 +526,12 @@ export default function ScanBarcode({
           grams={grams}
           onGrams={setGrams}
           error={error}
-          primaryText={forBatch ? 'Add to the batch' : joins ? 'Log it with the rest' : 'Check this and log it'}
-          onConfirm={() => confirm()}
-          {...(onAddMore ? { onMore: () => confirm(true) } : {})}
+          filling={filling}
+          noFill={noFill}
+          waiting={waiting !== null}
+          primaryText={waiting !== null ? 'Go on without them' : forBatch ? 'Add to the batch' : joins ? 'Log it with the rest' : 'Check this and log it'}
+          onConfirm={() => confirm(waiting === 'more')}
+          {...(onAddMore && waiting === null ? { onMore: () => confirm(true) } : {})}
           cancelText={scannedOn > 0 ? 'Not this one' : 'Cancel'}
           onCancel={scannedOn > 0 ? scanOn : cancel}
           onRefetch={() => void lookUp(product.barcode, true)}
@@ -492,9 +542,12 @@ export default function ScanBarcode({
 }
 
 function Review({
-  product, forBatch, fromCache, grams, onGrams, error, primaryText, onConfirm, onMore, cancelText, onCancel, onRefetch,
+  product, filling, noFill, waiting, forBatch, fromCache, grams, onGrams, error, primaryText, onConfirm, onMore, cancelText, onCancel, onRefetch,
 }: {
   product: OffProduct;
+  filling: boolean;
+  noFill: NoEstimate | null;
+  waiting: boolean;
   forBatch: boolean;
   fromCache: boolean;
   grams: string;
@@ -510,6 +563,27 @@ function Review({
   const amount = Number(grams.replace(',', '.'));
   const scale = Number.isFinite(amount) && amount > 0 ? amount / 100 : null;
   const unit = product.perMlNotPerGram ? '100 ml' : '100 g';
+  const estimated = filledIn(product);
+  const guessed = NUTRIENT_KEYS.filter((k) => estimated[k] !== undefined);
+  const main = guessed.filter((k) => MAIN.includes(k));
+  const rest = guessed.filter((k) => !MAIN.includes(k));
+  const unknown = missingFigures(product).filter((k) => estimated[k] === undefined).map((k) => NUTRIENT_LABEL[k].name);
+  const gaps = guessed.length === 0 ? product.gaps : [
+    ...(unknown.length > 0 ? [`There is still no figure for ${unknown.join(', ')}, so ${unknown.length === 1 ? 'it counts' : 'they count'} as unknown rather than as zero.`] : []),
+    ...otherGaps(product),
+  ];
+  const figure = (k: NutrientKey, v: number) => {
+    const { name, unit: u } = NUTRIENT_LABEL[k];
+    return (
+      <div key={k} className="flex justify-between gap-2">
+        <dt className="capitalize">{name}</dt>
+        <dd>
+          {fmtFigure(v)} {u} per {unit}
+          {scale !== null && <span className="text-slate-600 dark:text-slate-400">, {fmtAmount(v * scale)} {u} here</span>}
+        </dd>
+      </div>
+    );
+  };
   return (
     <div data-testid="scan-review" className="space-y-3">
       <div>
@@ -547,6 +621,7 @@ function Review({
       </div>
 
       {error !== null && <p role="alert" className="text-sm text-red-800 dark:text-red-300">{error}</p>}
+      {filling && <p role="status" className="text-sm">{waiting ? 'Nearly there: the missing figures are on their way, then it goes on by itself.' : 'DeepSeek is working out the missing figures…'}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={onConfirm} className={primary}>{primaryText}</button>
@@ -559,31 +634,35 @@ function Review({
         <dl className="mt-1 space-y-1 text-sm">
           {SHOWN.map((k) => {
             const v = product.per100g[k];
-            if (!isKnownValue(v)) return null;
-            const { name, unit: u } = NUTRIENT_LABEL[k];
-            return (
-              <div key={k} className="flex justify-between gap-2">
-                <dt className="capitalize">{name}</dt>
-                <dd>
-                  {fmtFigure(v)} {u} per {unit}
-                  {scale !== null && <span className="text-slate-600 dark:text-slate-400">, {fmtAmount(v * scale)} {u} here</span>}
-                </dd>
-              </div>
-            );
+            return isKnownValue(v) && estimated[k] === undefined ? figure(k, v) : null;
           })}
         </dl>
       </div>
 
+      {noFill !== null && !filling && <p role="status" className="text-sm">{`The missing figures were not filled in. ${NOT_FILLED[noFill] ?? noEstimateText(noFill)}`}</p>}
+      {guessed.length > 0 && (
+        <div data-testid="scan-estimated">
+          <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-400">What was missing<EstimateBadge /></h3>
+          <dl className="mt-1 space-y-1 text-sm">{main.map((k) => figure(k, estimated[k]!))}</dl>
+          {rest.length > 0 && (
+            <details className="mt-1 text-sm">
+              <summary className="min-h-11 cursor-pointer py-3 underline">{`${rest.length} more, vitamins and minerals among them`}</summary>
+              <dl className="space-y-1">{rest.map((k) => figure(k, estimated[k]!))}</dl>
+            </details>
+          )}
+        </div>
+      )}
+
       <div data-testid="scan-gaps">
         <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-400">What the app could not find out</h3>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-          {product.gaps.map((g) => <li key={g}>{g}</li>)}
+          {gaps.map((g) => <li key={g}>{g}</li>)}
         </ul>
       </div>
 
       <div data-testid="scan-dates" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2 text-sm">
         <p>
-          These figures come from <strong>Open Food Facts</strong>, a public database that anyone can edit. They were
+          {guessed.length > 0 ? 'The other figures' : 'These figures'} come from <strong>Open Food Facts</strong>, a public database that anyone can edit. They were
           copied off a packet by a member of the public, not measured by a laboratory.
         </p>
         <p className="mt-1">

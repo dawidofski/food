@@ -25,6 +25,7 @@ import {
   estimateOperation,
   ingredientsOperation,
   labelOperation,
+  missingOperation,
   supplementOperation,
   type AiEstimate,
   type AiIngredient,
@@ -32,6 +33,9 @@ import {
   type AiOperation,
   type AiSupplement,
 } from './schemas';
+import { missingFigures } from '@/domain/openFoodFacts';
+import type { OffProduct } from '@/types/food';
+import type { NutrientSet } from '@/types/nutrients';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_PHRASE = 300;
@@ -222,6 +226,24 @@ export async function estimateFood(eaten: string, opts: InterpretOptions): Promi
   const text = eaten.trim().slice(0, MAX_PHRASE);
   if (text === '') return [];
   return runOperation(estimateOperation, JSON.stringify({ eaten: text }), { ...opts, maxTokens: 4000, timeoutMs: opts.timeoutMs ?? 25_000 });
+}
+
+/** The figures Open Food Facts lacks for a product. Its name, brand and the figures it does have are sent, and not the barcode. */
+export async function estimateMissing(p: OffProduct, opts: InterpretOptions): Promise<NutrientSet[]> {
+  const wanted = missingFigures(p);
+  if (wanted.length === 0) return [];
+  const known = Object.fromEntries(Object.entries(p.per100g).filter(([k]) => !(wanted as string[]).includes(k)));
+  return runOperation(
+    missingOperation(known, wanted, p.classification.alcohol),
+    JSON.stringify({
+      product: p.name.slice(0, 150),
+      ...(p.brand !== undefined ? { brand: p.brand.slice(0, 80) } : {}),
+      per: p.perMlNotPerGram ? '100 ml' : '100 g',
+      known,
+      wanted,
+    }),
+    { ...opts, maxTokens: 1500, timeoutMs: opts.timeoutMs ?? 20_000 },
+  );
 }
 
 /** A written recipe, as the ingredient lines a batch is made of. Amounts the person stated pass through. */

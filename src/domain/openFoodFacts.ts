@@ -19,7 +19,7 @@
  * docs/build-log-barcode.md.
  */
 import type { DatasetFood, OffProduct } from '@/types/food';
-import type { ClassificationFlags, NutrientKey, NutrientSet } from '@/types/nutrients';
+import { NUTRIENT_KEYS, type ClassificationFlags, type NutrientKey, type NutrientSet } from '@/types/nutrients';
 
 export type { OffProduct };
 
@@ -345,8 +345,30 @@ function buildGaps(missing: string[], novaKnown: boolean, allergens: string[], t
 }
 
 /**
+ * The figures Open Food Facts does not give for this product. A fibre figure of 0 counts as not given: a European label
+ * need not state fibre, and contributors type 0 where it does not.
+ */
+export const missingFigures = (p: Pick<OffProduct, 'per100g'>): NutrientKey[] =>
+  NUTRIENT_KEYS.filter((k) => p.per100g[k] === undefined || (k === 'fibreG' && p.per100g[k] === 0));
+
+/** What DeepSeek estimated, only where Open Food Facts has no figure. */
+export function filledIn(p: Pick<OffProduct, 'per100g' | 'estimated'>): NutrientSet {
+  const out: NutrientSet = {};
+  for (const k of missingFigures(p)) {
+    const v = p.estimated?.[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+/** The gaps that are not about missing figures, for a product whose figures have been filled in. */
+export const otherGaps = (p: Pick<OffProduct, 'gaps'>): string[] =>
+  p.gaps.filter((g) => !/^(Added sugars:|Open Food Facts has no figure for|Vitamins, minerals and trans fat)/.test(g));
+
+/**
  * Adapts a scanned product to the shape `resolveItems`, the rules and the screens already read, so a scanned food
- * is judged by exactly the same code as any other. Nutrients are copied as stored: an absent key stays absent.
+ * is judged by exactly the same code as any other. What Open Food Facts gives is copied as stored, DeepSeek's estimate
+ * fills in what it does not, and a key neither has stays absent.
  * No `fped`, because Open Food Facts has no cup-equivalents — unknown, not zero.
  */
 export function offProductToDatasetShape(p: OffProduct): DatasetFood {
@@ -356,10 +378,11 @@ export function offProductToDatasetShape(p: OffProduct): DatasetFood {
     id: p.barcode,
     name: p.name,
     synonyms: [p.barcode, ...(p.brand !== undefined ? [`${p.brand} ${p.name}`] : [])],
-    per100g: { ...p.per100g },
+    per100g: { ...p.per100g, ...filledIn(p) },
     portions,
     classification: { ...p.classification },
     allergens: [...p.allergens],
+    ...(Object.keys(filledIn(p)).length > 0 ? { estimated: true as const } : {}),
   };
 }
 

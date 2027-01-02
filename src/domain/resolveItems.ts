@@ -208,6 +208,7 @@ function makeRef(source: FoodSource, food: DatasetFood, grams: number, label?: s
     };
   }
   if (label !== undefined) ref.portionLabel = label;
+  if (food.estimated) ref.estimated = true;
   return ref;
 }
 

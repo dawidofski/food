@@ -336,3 +336,43 @@ describe('the camera', () => {
     expect(await screen.findByTestId('scan-review')).toHaveTextContent('Coca-Cola');
   });
 });
+
+describe('figures Open Food Facts does not have', () => {
+  const open = async (fill: NonNullable<ScanDeps['fill']>) => {
+    render(<Log deps={deps} scan={{ ...scanDeps(found), fill }} />);
+    await press(/scan a barcode/i);
+    await typeBarcode(COLA);
+    return screen.findByTestId('scan-review');
+  };
+
+  test('they are shown apart, marked as an estimate, and reach the diary', async () => {
+    const review = await open(async (p) => ({ ...p, estimated: { caffeineMg: 10, addedSugarsG: 10.6 } }));
+    const part = await within(review).findByTestId('scan-estimated');
+    expect(part).toHaveTextContent(/AI estimate/);
+    expect(part).toHaveTextContent(/added sugar/i);
+    expect(within(review).getByTestId('scan-gaps')).not.toHaveTextContent(/Vitamins, minerals and trans fat are not read/);
+    await press(/check (this|it) and log/i);
+    const add = screen.queryByRole('button', { name: /^(add|log) (it )?anyway|^add/i });
+    if (add) await act(async () => { fireEvent.click(add); });
+    await waitFor(async () => expect(await allEntriesIncludingTombstones()).toHaveLength(1));
+    const [e] = await allEntriesIncludingTombstones();
+    expect(e!.nutrients.caffeineMg).toBeGreaterThan(0);
+    expect(e!.items[0]).toMatchObject({ source: 'off', estimated: true });
+  });
+
+  test('a press while they are on their way waits for them, and a second one goes on without', async () => {
+    let answer: (p: Parameters<NonNullable<ScanDeps['fill']>>[0] | undefined) => void = () => undefined;
+    await open(() => new Promise((r) => { answer = r; }));
+    await press(/check (this|it) and log/i);
+    expect(screen.getByTestId('scan-review')).toHaveTextContent(/nearly there/i);
+    await press(/go on without them/i);
+    await waitFor(() => expect(screen.queryByTestId('scan-review')).not.toBeInTheDocument());
+    await act(async () => { answer(undefined); });
+  });
+
+  test('when nothing comes back it says so, goes on by itself, and the gaps stay listed', async () => {
+    const review = await open(async (_p, onFailure) => { onFailure?.('timeout'); return undefined; });
+    expect(await within(review).findByText(/were not filled in.*took too long/i)).toBeInTheDocument();
+    expect(within(review).getByTestId('scan-gaps')).toHaveTextContent(/Vitamins, minerals/);
+  });
+});

@@ -154,6 +154,11 @@ function AiSettings() {
             Your words for that food and how much of it are sent to DeepSeek, a third party outside your device, and are handled under
             DeepSeek&rsquo;s own data policy. If no food can be made out at all, the whole line is sent instead. Either is cut to its first 300 characters.
           </li>
+          <li>
+            When you scan a barcode, whatever Open Food Facts does not have for that product, such as fibre or vitamins, is estimated the same way.
+            The product&rsquo;s name, its brand and the figures it does have are sent. Figures from the packet are never replaced. Products you
+            scanned before, and batches with one in them, are completed when you open the app; meals already in the diary keep the figures they had.
+          </li>
           <li>Ingredients of a batch that the database does not have are sent and estimated the same way.</li>
           <li>Reading a recipe on the batches screen sends the text you pasted there, up to 2,000 characters, when you tap the button.</li>
           <li>Your diary, your profile, your targets and your totals are never sent.</li>

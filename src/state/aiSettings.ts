@@ -1,5 +1,5 @@
 import type { AiDeps } from '@/ai/aiFallback';
-import { estimateFood, readIngredientList } from '@/ai/deepseek';
+import { estimateFood, estimateMissing, readIngredientList } from '@/ai/deepseek';
 import { lsKey } from '@/data/db';
 
 /**
@@ -76,6 +76,7 @@ export const realAi: AiDeps = {
   getKey: getApiKey,
   isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   estimate: estimateFood,
+  estimateMissing,
   readIngredientList,
 };
 
